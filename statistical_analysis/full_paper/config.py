@@ -12,8 +12,8 @@ Fonts (sans-serif only inside graphics)
   - Never Times / Computer Modern / other serif faces in figures.
 
 Text sizes (final printed size)
-  - Axes, legends, labels: **5–7 pt** (we use 6 pt ticks, 7 pt labels).
-  - Panel letters (a, b, c, …): **8 pt**, lowercase, bold.
+  - 8 pt ticks, 9 pt axis labels and legends, 8 pt annotations.
+  - Panel letters (a, b, c, …): **10 pt**, lowercase, bold.
   - No bold/italic on ordinary labels; italics only for math variables, etc.
   - Sentence case for axis labels and legends.
 
@@ -99,18 +99,18 @@ FIG_FORMATS: tuple[str, ...] = ("pdf",)
 # Prefer Arial/Helvetica; DejaVu Sans is the usual Linux fallback.
 SANS_FONTS = ["Arial", "Helvetica", "DejaVu Sans"]
 
-TICK_LABELSIZE = 6  # Nature: 5–7 pt
-LABEL_FONTSIZE = 7  # axes, legends, colorbar — Nature: 5–7 pt
-ANNOTATION_FONTSIZE = 6
-PANEL_LABEL_SIZE = 8  # bold parenthesized (a), (b), ...
+TICK_LABELSIZE = 8
+LABEL_FONTSIZE = 9  # axes, legends, colorbar
+ANNOTATION_FONTSIZE = 8
+PANEL_LABEL_SIZE = 10  # bold parenthesized (a), (b), ...
 FIG_FONTSIZE = LABEL_FONTSIZE  # alias for older call sites
 
 # ---------------------------------------------------------------------------
 # Line weights (Nature: 0.25–1 pt for axes / ticks / error bars)
 # ---------------------------------------------------------------------------
 AXIS_LINEWIDTH = 0.6
-TICK_WIDTH = 0.5
-TICK_MAJOR_SIZE = 2.5
+TICK_WIDTH = 0.8
+TICK_MAJOR_SIZE = 3.5
 TICK_MINOR_SIZE = 1.5
 DATA_LINEWIDTH = 1.0  # keep data strokes within the 1 pt ceiling
 SPINE_LINEWIDTH = AXIS_LINEWIDTH
@@ -192,12 +192,12 @@ def metric_label(name: str, *, log: bool = False) -> str:
     Prefers ``seiskit.plot_config.labels.LABEL_MAP`` so nomenclature stays
     shared with the package; falls back to local ``METRIC_LABELS``.
 
-    When *log* is True, wrap as ``$\\ln(...)$`` (e.g. ``$\\ln(f_0^N)$``).
+    When *log* is True, wrap as ``$\\log(...)$`` (natural log, e.g. ``$\\log(f_0^N)$``).
     """
-    from seiskit.plot_config.labels import LABEL_MAP, as_ln_label
+    from seiskit.plot_config.labels import LABEL_MAP, as_log_label
 
     label = LABEL_MAP.get(name, METRIC_LABELS[name])
-    return as_ln_label(label) if log else label
+    return as_log_label(label) if log else label
 
 
 _SUBFIG_LABELS = list(string.ascii_lowercase)

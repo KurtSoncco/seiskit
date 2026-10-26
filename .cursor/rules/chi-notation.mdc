@@ -1,30 +1,35 @@
 ---
-description: Canonical χ CT/variability notation (N_x nodes, N_s seeds)
+description: Canonical χ notation (N_nodes, N_seeds, log χ, μ_seeds/μ_nodes, σ_within/σ_between)
 globs: statistical_analysis/full_paper/analysis/**
 alwaysApply: false
 ---
 
 # χ notation for full-paper analysis
 
-Before inventing or changing symbols for central tendency, variability, or sample-size adequacy, read:
+Before inventing or changing symbols for central tendency, variability, sample-size adequacy, or NGBoost heads, read:
 
 [`statistical_analysis/full_paper/analysis/NOTATION.md`](statistical_analysis/full_paper/analysis/NOTATION.md)
 
-## Counts (required)
+## Core symbols (displayed math, labels, markdown)
 
 | Symbol | Meaning |
 |--------|---------|
-| \(N_x\) | number of nodes |
-| \(N_s\) | number of seeds |
-| \(i\) | node index |
-| \(j\) | seed index |
+| \(i\), \(j\) | node index, seed index |
+| \(N_{\mathrm{nodes}}\), \(N_{\mathrm{seeds}}\) | number of nodes (101), seeds (100) |
+| \(\log\chi_{ij}\) | working scale; \(\log\) is the natural log (never write \(\ln\) in new Paper 1 labels) |
+| \(\mu_{\mathrm{seeds},j}\), \(\mu_{\mathrm{nodes},i}\), \(\mu\) | seed mean, node mean, grand mean of \(\log\chi\) |
+| \(\exp(\cdot)\) of those | geomeans (no separate symbol; no \(G\)) |
+| \(\sigma^2\), \(\sigma^2_{\mathrm{within}}\), \(\sigma^2_{\mathrm{between}}\) | total, pooled within-seed, variance of seed means; \(\sigma^2=\sigma^2_{\mathrm{within}}+\sigma^2_{\mathrm{between}}\) |
+| \(\sigma_{\mathrm{within},j}\), \(\sigma_{\mathrm{nodes},i}\) | within-seed SD at seed \(j\); across-seed SD at node \(i\) (appendix) |
+| NGBoost heads | \(\mu\), \(\sigma_{\mathrm{between}}\), \(\sigma_{\mathrm{within}}=\exp(m+v^2)\), all in units of \(\log\chi\) |
 
-**Never** use bare \(n\)/\(m\) or \(N\)/\(S\) for node/seed counts in math, markdown, or plot labels.
+**Never** use bare \(n\)/\(m\) or \(N\)/\(S\) for node/seed counts, or the retired forms \(N_x\), \(N_s\), \(Y\), \(\nu_i\), \(s_W\), \(s_B\), \(\sigma_\mu\), \(\sigma_W\), \(G\) in new Paper 1 math or plot labels.
 
-Keep code identifiers as-is: `N_NODES`, `N_SEEDS`, `n_nodes`, `n_seeds`, and historical CSV names (`S_req_*`, `adequate_mean_S100`, …).
+Keep code identifiers and CSV names as-is: `N_NODES`, `N_SEEDS`, `mu_j`, `nu_i`, `chi_geom`, `s_W`, `s_W_bar`, `s_mu`, `frac_mu`, `S_req_*`, `adequate_mean_S100`, …
 
-## Common pitfall
+## Common pitfalls
 
-- \(n_{\mathrm{eff}}\) is CosWM effective sample size — leave it; it is not \(N_x\).
-- Adequacy overall estimators are \(\hat\mu\), \(\hat\sigma^2\) (not \(\hat\mu_S\), \(\hat\sigma^2_S\)).
-- Required-seed formulas use \(N_{s,\mu}(\varepsilon)\), \(N_{s,\sigma^2}(\varepsilon)\).
+- \(n_{\mathrm{eff}}\) is an effective sample size; it is not \(N_{\mathrm{nodes}}\).
+- Adequacy overall estimators are \(\hat\mu\), \(\hat\sigma^2\); required-seed formulas use \(N_{\mathrm{seeds},\mu}(\varepsilon)\), \(N_{\mathrm{seeds},\sigma^2}(\varepsilon)\).
+- \(\sigma_{\mathrm{within}}\ne\exp(m)\): dropping \(v\) underestimates it.
+- Paper 2 (`chi_spatial/`) still shows legacy symbols until its own pass.

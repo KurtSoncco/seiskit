@@ -94,6 +94,18 @@ def as_ln_label(label: str) -> str:
     return rf"$\ln({stripped})$"
 
 
+def as_log_label(label: str) -> str:
+    """Wrap a mathtext ``$...$`` label as ``$\\log(...)$`` (natural log; no double wrap)."""
+    s = label.strip()
+    inner = s[1:-1] if s.startswith("$") and s.endswith("$") and len(s) >= 2 else s
+    stripped = inner.strip()
+    for prefix in (r"\log(", r"\ln("):
+        if stripped.startswith(prefix) and stripped.endswith(")"):
+            stripped = stripped[len(prefix) : -1]
+            break
+    return rf"$\log({stripped})$"
+
+
 def rename_channel(text: str) -> str:
     """Replace every occurrence of *Channel* (case-insensitive) with *Recorder*."""
     return re.sub(
