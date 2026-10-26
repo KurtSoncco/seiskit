@@ -1,8 +1,9 @@
 """Shared helpers for chi_shap.
 
-Manuscript figures use the single-partition NGBoost models (between-seed /
-within-seed, design factors only). QBM helpers remain for the legacy
-``shap_qbm`` / ``shap_compare`` tables.
+Manuscript figures explain the three heads of the hierarchical NGBoost
+(``heads.py``: μ, log σ_μ, log σ_W) on the 243-cell design grid. Partition and
+QBM helpers remain for legacy scripts (``shap_qbm`` / ``shap_compare``) that
+are not part of Paper 1.
 """
 
 from __future__ import annotations
@@ -77,10 +78,9 @@ def ngboost_model_path(partition: str, metric: str) -> Path:
     return ngboost_models_dir(partition) / f"ngboost_{metric}.pkl"
 
 
-def spread_model_path(kind: str, metric: str, part: str = "normal") -> Path:
-    """Spread NGBoost from chi_ngboost/train_spread.py (part: 'normal' or 'zero')."""
-    stem = "spread" if part == "normal" else "spread_zero"
-    return figure_dir("chi_ngboost", "spread", kind, "models") / f"{stem}_{metric}.pkl"
+def spread_model_path(kind: str, metric: str) -> Path:
+    """Spread NGBoost from chi_ngboost/train_spread.py."""
+    return figure_dir("chi_ngboost", "spread", kind, "models") / f"spread_{metric}.pkl"
 
 
 def factor_levels(df: pd.DataFrame) -> dict[str, tuple[np.ndarray, np.ndarray]]:

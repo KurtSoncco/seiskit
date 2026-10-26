@@ -1,9 +1,18 @@
-"""SHAP for NGBoost predictive mean μ(x) and log-scale log σ(x), per partition.
+"""Exact interventional SHAP of the three hierarchical NGBoost heads.
 
-Between-seed and within-seed models are explained separately (σ is a
-different variance in each). Prediction wrapper + shap.Explainer
-(permutation) on a holdout sample of that partition. Writes under
-figure_dir("chi_shap", "shap_ngboost", <partition>).
+Heads (``heads.py``): μ (seed-mean location), σ_between (seed-mean scale) and
+σ_within (RMS within-seed SD of the log σ_within,j model; observed per-cell RMS for f0),
+all in units of log χ. Each head is explained on the 243-cell design grid with
+the same grid as background, so every factor combination enters once. With five
+features the Shapley values are exact (2^5 coalitions).
+
+SHAP is additive on the scale of the head. Because σ_between is explained
+directly (not its log), a Normal quantile \\(q_\\tau=\\mu+z_\\tau\\sigma\\) obeys
+\\(\\mathrm{SHAP}(q_\\tau)=\\mathrm{SHAP}(\\mu)+z_\\tau\\,\\mathrm{SHAP}(\\sigma_{\\mathrm{between}})\\).
+
+Writes ``figure_dir("chi_shap", "shap_heads")``: ``shap_values.npz`` (cache
+read by the beeswarm), ``shap_importance.csv``, ``summary.md``. ``--force``
+recomputes.
 """
 
 from __future__ import annotations
@@ -13,168 +22,100 @@ import sys
 import warnings
 from pathlib import Path
 
-import joblib
 import numpy as np
 import pandas as pd
 import shap
-from ngboost import NGBRegressor
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import (  # noqa: E402
-    METRICS,
-    NGB_FEATURES,
-    PARTITION_LABELS,
-    PARTITIONS,
-    importance_table,
-    load_partition,
-    ngboost_model_path,
-    out_dir,
-    partition_shap_sample,
-)
+from common import METRICS, NGB_FEATURES, importance_table, out_dir  # noqa: E402
+from heads import HEADS, design_grid, head_available, head_predictor  # noqa: E402
 
 warnings.filterwarnings("ignore")
 
-EXPLAIN_N = 400
-BG_N = 100
+FORCE = "--force" in sys.argv
+CACHE_NAME = "shap_values.npz"
 
 
-class _MuModel:
-    def __init__(self, model: NGBRegressor):
-        self.model = model
-
-    def predict(self, X):
-        dist = self.model.pred_dist(np.asarray(X, dtype=float))
-        return np.asarray(dist.loc, dtype=float).ravel()
+def cache_key(head: str, metric: str) -> str:
+    return f"{head}__{metric}"
 
 
-class _LogSigmaModel:
-    def __init__(self, model: NGBRegressor):
-        self.model = model
-
-    def predict(self, X):
-        dist = self.model.pred_dist(np.asarray(X, dtype=float))
-        sigma = np.maximum(np.asarray(dist.scale, dtype=float).ravel(), 1e-8)
-        return np.log(sigma)
+def exact_shap(predict_fn, X: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    masker = shap.maskers.Independent(X, max_samples=len(X))
+    explainer = shap.explainers.Exact(predict_fn, masker)
+    exp = explainer(X)
+    return np.asarray(exp.values, dtype=float), np.asarray(exp.base_values, dtype=float)
 
 
-def _explain(predict_fn, X_bg: np.ndarray, X_ex: np.ndarray) -> np.ndarray:
-    explainer = shap.Explainer(predict_fn, X_bg, algorithm="permutation")
-    explanation = explainer(X_ex, max_evals=2 * X_ex.shape[1] + 1)
-    return np.asarray(explanation.values, dtype=float)
+def load_or_compute() -> tuple[dict[str, np.ndarray], np.ndarray]:
+    """{cache_key: SHAP (243 × 5)} and the explained grid X (z-scored)."""
+    out = out_dir("shap_heads")
+    cache = out / CACHE_NAME
+    wanted = [cache_key(h, m) for h in HEADS for m in METRICS if head_available(h, m)]
+    if not FORCE and cache.is_file():
+        data = np.load(cache, allow_pickle=False)
+        if all(k in data.files for k in [*wanted, "X"]):
+            return {k: np.asarray(data[k]) for k in wanted}, np.asarray(data["X"])
+    X = design_grid()[NGB_FEATURES].to_numpy(dtype=float)
+    store, base = {}, {}
+    for head in HEADS:
+        for metric in METRICS:
+            if not head_available(head, metric):
+                continue
+            print(f"exact SHAP {head} {metric} …")
+            sv, bv = exact_shap(head_predictor(head, metric), X)
+            store[cache_key(head, metric)] = sv
+            base[cache_key(head, metric)] = float(np.mean(bv))
+    np.savez_compressed(cache, X=X, **store)
+    (out / "base_values.json").write_text(json.dumps(base, indent=2), encoding="utf-8")
+    return store, X
 
 
-def load_model(partition: str, metric: str) -> NGBRegressor:
-    path = ngboost_model_path(partition, metric)
-    if not path.is_file():
-        raise FileNotFoundError(f"Missing NGBoost model: {path}. Run train_ngboost.py first.")
-    return joblib.load(path)
-
-
-def _proxy_interactions(imp_rows: list[pd.DataFrame]) -> pd.DataFrame:
-    """Product of mean |SHAP| per feature pair (cheap proxy, not SHAP interactions)."""
-    inter_rows = []
-    for tab in imp_rows:
-        metric, target = tab.iloc[0]["metric"], tab.iloc[0]["target"]
-        vals = tab.set_index("feature")["mean_abs_shap"].to_dict()
-        feats = tab.sort_values("mean_abs_shap", ascending=False)["feature"].tolist()
-        pairs = [
-            {
-                "metric": metric,
-                "model": "ngboost",
-                "target": target,
-                "feature_i": feats[i],
-                "feature_j": feats[j],
-                "mean_abs_interaction": float(vals[feats[i]] * vals[feats[j]]),
-                "note": "product_proxy",
-            }
-            for i in range(len(feats))
-            for j in range(i + 1, len(feats))
-        ]
-        pairs = sorted(pairs, key=lambda d: -d["mean_abs_interaction"])[:10]
-        for rank, p in enumerate(pairs, 1):
-            p["rank"] = rank
-            inter_rows.append(p)
-    return pd.DataFrame(inter_rows)
-
-
-def run_partition(partition: str) -> None:
-    out = out_dir("shap_ngboost", partition)
-    print(f"Loading {PARTITION_LABELS[partition]} …")
-    df = load_partition(partition)
-    bg_idx, ex_idx, sample_meta = partition_shap_sample(
-        df, partition, explain_n=EXPLAIN_N, bg_n=BG_N
-    )
-    sample_meta["algorithm"] = "permutation"
-    X_bg = df.iloc[bg_idx][NGB_FEATURES].to_numpy(dtype=float)
-    X_ex = df.iloc[ex_idx][NGB_FEATURES].to_numpy(dtype=float)
-
-    imp_rows = []
-    meta = {"sample": sample_meta, "models": []}
-    for metric in METRICS:
-        model = load_model(partition, metric)
-        print(f"SHAP NGBoost [{partition}] μ {metric} …")
-        sv_mu = _explain(_MuModel(model).predict, X_bg, X_ex)
-        imp_rows.append(
-            importance_table(sv_mu, NGB_FEATURES, metric=metric, model="ngboost", target="mu")
-        )
-        print(f"SHAP NGBoost [{partition}] logσ {metric} …")
-        sv_ls = _explain(_LogSigmaModel(model).predict, X_bg, X_ex)
-        imp_rows.append(
-            importance_table(
-                sv_ls, NGB_FEATURES, metric=metric, model="ngboost", target="log_sigma"
-            )
-        )
-        meta["models"].append(
-            {"metric": metric, "path": ngboost_model_path(partition, metric).name}
-        )
-
-    imp = pd.concat(imp_rows, ignore_index=True)
-    inter = _proxy_interactions(imp_rows)
-
-    imp.to_csv(out / "shap_importance_all.csv", index=False)
-    imp[imp["target"] == "mu"].to_csv(out / "shap_importance_mean.csv", index=False)
-    imp[imp["target"] == "log_sigma"].to_csv(out / "shap_importance_logscale.csv", index=False)
-    inter.to_csv(out / "shap_interactions_top.csv", index=False)
-    (out / "shap_meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
-
-    sigma_meaning = (
-        "between-seed dispersion at the center node"
-        if partition == "between"
-        else "within-seed (node-to-node) dispersion around the cell mean"
-    )
+def main() -> None:
+    out = out_dir("shap_heads")
+    store, X = load_or_compute()
+    tabs = []
+    for head in HEADS:
+        for metric in METRICS:
+            if head_available(head, metric):
+                tabs.append(
+                    importance_table(
+                        store[cache_key(head, metric)],
+                        NGB_FEATURES,
+                        metric=metric,
+                        model="ngboost_hier",
+                        target=head,
+                    )
+                )
+    imp = pd.concat(tabs, ignore_index=True)
+    imp.to_csv(out / "shap_importance.csv", index=False)
+    rank = imp.pivot_table(index=["target", "feature"], columns="metric", values="rank")
+    rank = rank.reindex(columns=[m for m in METRICS if m in rank.columns]).reset_index()
     lines = [
-        f"# NGBoost SHAP summary — {PARTITION_LABELS[partition]}",
+        "# SHAP of the three hierarchical NGBoost heads",
         "",
         "## Definitions",
         "",
-        r"- Targets: predictive mean \(\mu(\mathbf{x})\) and log-scale \(\log\sigma(\mathbf{x})\) "
-        rf"from Normal NGBoost; here \(\sigma\) is {sigma_meaning}.",
-        "- Features: five z-scored design factors (no `node_z`).",
-        r"- Explainer: model-agnostic permutation SHAP on a holdout subsample of this partition "
-        "(see `shap_meta.json`).",
-        r"- `shap_interactions_top.csv` uses a **product proxy** of mean |SHAP| (not full SHAP "
-        "interactions).",
+        r"- Heads: \(\mu\) (seed-mean location), \(\sigma_{\mathrm{between}}\) (seed-mean scale), "
+        r"\(\sigma_{\mathrm{within}}=\exp(m+v^2)\) (RMS within-seed SD from the "
+        r"\(\log\sigma_{\mathrm{within},j}\) model). All in units of \(\log\chi\). "
+        r"f0 has no \(\sigma_{\mathrm{within}}\) head.",
+        "- Explained sample and background: the 243-cell design grid (balanced full factorial).",
+        "- Exact interventional Shapley values (five features, 2^5 coalitions).",
+        r"- Additivity holds on the scale of each head, so "
+        r"\(\mathrm{SHAP}(q_\tau)=\mathrm{SHAP}(\mu)+z_\tau\mathrm{SHAP}(\sigma_{\mathrm{between}})\).",
         "",
-        "## Output files",
+        "## Rank of mean |SHAP| (1 = most important)",
         "",
-        "| File | Content |",
-        "|------|---------|",
-        "| `shap_importance_mean.csv` | μ attributions |",
-        "| `shap_importance_logscale.csv` | log-σ attributions |",
-        "| `shap_interactions_top.csv` | top feature pairs (proxy) |",
+        rank.to_markdown(index=False, floatfmt=".0f"),
         "",
-        "## Importance (mean |SHAP|)",
+        "## Mean |SHAP|",
         "",
-        imp.sort_values(["metric", "target", "rank"]).to_markdown(index=False, floatfmt=".4f"),
+        imp.sort_values(["target", "metric", "rank"]).to_markdown(index=False, floatfmt=".4f"),
         "",
     ]
     (out / "summary.md").write_text("\n".join(lines), encoding="utf-8")
     print(f"Wrote {out}")
-
-
-def main() -> None:
-    for partition in PARTITIONS:
-        run_partition(partition)
 
 
 if __name__ == "__main__":

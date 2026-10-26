@@ -1,11 +1,14 @@
-"""1D ALE marginal effects of NGBoost μ on central IM (Y = ln χ), per partition (Fig16).
+"""1D ALE of the three hierarchical NGBoost heads, one figure per metric (Fig16).
 
-Every design factor has three experimental levels, so ALE is evaluated only at
-those levels and drawn as markers (no connecting line; a line would imply a
-continuous response between levels that the design never sampled).
+Rows = μ (site average), σ_between (between seeds), σ_within (within seed), all
+in units of log χ; columns = the five design factors. Every factor has three
+experimental levels, so ALE is evaluated only at those levels and drawn as
+markers (a line would imply a response between levels the design never
+sampled). Evaluation sample: the 243-cell design grid. The f0 σ_within row is
+the observed per-cell RMS.
 
-Figures under ``figure_dir("chi_shap", "ale_effects", <partition>)``:
-``ale_<metric>.pdf``, one panel per design factor.
+Writes ``ale_<metric>.pdf``, ``ale_curves.csv`` and ``ale_effect_range.csv``
+under ``figure_dir("chi_shap", "ale_effects")``.
 """
 
 from __future__ import annotations
@@ -15,25 +18,26 @@ import sys
 import warnings
 from pathlib import Path
 
-import joblib
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from ngboost import NGBRegressor
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import (  # noqa: E402
     FEATURE_DISPLAY,
     METRICS,
     NGB_FEATURES,
-    PARTITION_LABELS,
-    PARTITIONS,
     factor_levels,
     format_level,
-    load_partition,
-    ngboost_model_path,
     out_dir,
-    partition_split,
+)
+from heads import (  # noqa: E402
+    HEAD_LABELS,
+    HEADS,
+    design_grid,
+    head_available,
+    head_predictor,
+    mark_not_modelled,
 )
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
@@ -51,21 +55,7 @@ from config import (  # noqa: E402
 warnings.filterwarnings("ignore")
 apply_full_paper_style(auto_format=True, frame="open", grid=False)
 
-ALE_SUBSAMPLE_N = 4000
-ALE_SAMPLE_SEED = 4
 MARKER_SIZE = 4.0
-
-
-def _predict_ngb_mu(model: NGBRegressor, X: np.ndarray) -> np.ndarray:
-    dist = model.pred_dist(np.asarray(X, dtype=float))
-    return np.asarray(dist.loc, dtype=float).ravel()
-
-
-def load_ngb(partition: str, metric: str) -> NGBRegressor:
-    path = ngboost_model_path(partition, metric)
-    if not path.is_file():
-        raise FileNotFoundError(f"Missing NGBoost model: {path}. Run train_ngboost.py first.")
-    return joblib.load(path)
 
 
 def ale_1d(predict_fn, X: np.ndarray, j: int) -> tuple[np.ndarray, np.ndarray]:
@@ -90,59 +80,6 @@ def ale_1d(predict_fn, X: np.ndarray, j: int) -> tuple[np.ndarray, np.ndarray]:
     return levels, ale
 
 
-def ale_subsample(df: pd.DataFrame, partition: str) -> np.ndarray:
-    _, te = partition_split(df, partition)
-    rng = np.random.default_rng(ALE_SAMPLE_SEED)
-    te = np.asarray(te)
-    if len(te) > ALE_SUBSAMPLE_N:
-        te = rng.choice(te, size=ALE_SUBSAMPLE_N, replace=False)
-    return df.iloc[te][NGB_FEATURES].to_numpy(dtype=float)
-
-
-def plot_ale_levels(
-    curves: dict[str, np.ndarray],
-    raw_levels: dict[str, np.ndarray],
-    *,
-    title: str,
-    ylabel: str,
-    stem: str,
-    out: Path,
-) -> None:
-    """Marker-only ALE per factor at categorical positions labelled by raw level."""
-    n = len(NGB_FEATURES)
-    ncols = 3
-    nrows = int(np.ceil(n / ncols))
-    fig, axes = plt.subplots(
-        nrows, ncols, figsize=figsize(height=min(6.5, 2.0 * nrows)), squeeze=False, sharey=True
-    )
-    for i, feat in enumerate(NGB_FEATURES):
-        ax = axes[i // ncols, i % ncols]
-        y = curves[feat]
-        pos = np.arange(len(y))
-        ax.plot(
-            pos,
-            y,
-            linestyle="none",
-            marker="o",
-            markersize=MARKER_SIZE,
-            color=factor_color(feat),
-        )
-        ax.axhline(0.0, color="0.55", linewidth=0.5, linestyle=":")
-        ax.set_xticks(pos)
-        ax.set_xticklabels([format_level(v) for v in raw_levels[feat]], fontsize=TICK_LABELSIZE)
-        ax.set_xlim(-0.5, len(y) - 0.5)
-        ax.set_xlabel(FEATURE_DISPLAY.get(feat, feat), fontsize=LABEL_FONTSIZE)
-        if i % ncols == 0:
-            ax.set_ylabel(ylabel, fontsize=LABEL_FONTSIZE)
-        add_panel_label(ax, i)
-    for j in range(n, nrows * ncols):
-        axes[j // ncols, j % ncols].set_visible(False)
-    fig.suptitle(title, fontsize=LABEL_FONTSIZE, y=0.99)
-    fig.tight_layout(pad=0.35, rect=(0, 0, 1, 0.95))
-    save_figure(fig, stem, out_dir=out)
-    plt.close(fig)
-
-
 def amplitude_table(tab: pd.DataFrame, by: list[str]) -> pd.DataFrame:
     return (
         tab.groupby(by, as_index=False)["effect"]
@@ -152,81 +89,113 @@ def amplitude_table(tab: pd.DataFrame, by: list[str]) -> pd.DataFrame:
     )
 
 
-def run_partition(partition: str) -> None:
-    out = out_dir("ale_effects", partition)
-    print(f"Loading {PARTITION_LABELS[partition]} …")
-    df = load_partition(partition)
-    levels = factor_levels(df)
-    raw = {f: levels[f][1] for f in NGB_FEATURES}
-    X = ale_subsample(df, partition)
+def grid_sample() -> tuple[np.ndarray, dict[str, np.ndarray]]:
+    grid = design_grid()
+    lv = factor_levels(grid)
+    return grid[NGB_FEATURES].to_numpy(dtype=float), {f: lv[f][1] for f in NGB_FEATURES}
 
-    rows = []
-    for metric in METRICS:
-        model = load_ngb(partition, metric)
-        predict_fn = lambda Xq, m=model: _predict_ngb_mu(m, Xq)  # noqa: E731
-        print(f"ALE [{partition}] {metric} …")
-        curves = {}
-        for j, feat in enumerate(NGB_FEATURES):
-            lv, ale = ale_1d(predict_fn, X, j)
-            curves[feat] = ale
-            for z, r, y in zip(lv, raw[feat], ale):
-                rows.append(
-                    {
-                        "metric": metric,
-                        "model": "ngboost_mu",
-                        "feature": feat,
-                        "level_z": float(z),
-                        "level": float(r),
-                        "effect": float(y),
-                    }
-                )
-        plot_ale_levels(
-            curves,
-            raw,
-            title=f"{metric_label(metric, log=True)} — NGBoost $\\mu$, {PARTITION_LABELS[partition]}",
-            ylabel=r"ALE on $Y$",
-            stem=f"ale_{metric}",
-            out=out,
+
+def head_curves(head: str, metric: str, X: np.ndarray, raw, rows: list) -> dict[str, np.ndarray]:
+    fn = head_predictor(head, metric)
+    curves = {}
+    for j, feat in enumerate(NGB_FEATURES):
+        lv, ale = ale_1d(fn, X, j)
+        curves[feat] = ale
+        rows.extend(
+            {
+                "metric": metric,
+                "head": head,
+                "feature": feat,
+                "level_z": float(z),
+                "level": float(r),
+                "effect": float(e),
+            }
+            for z, r, e in zip(lv, raw[feat], ale)
         )
+    return curves
 
+
+def plot_heads(curves: dict[str, dict[str, np.ndarray]], raw, metric: str, out: Path) -> None:
+    n = len(NGB_FEATURES)
+    fig, axes = plt.subplots(
+        len(HEADS),
+        n,
+        figsize=figsize(height=1.65 * len(HEADS) + 0.4),
+        squeeze=False,
+        sharey="row",
+    )
+    for r, head in enumerate(HEADS):
+        for j, feat in enumerate(NGB_FEATURES):
+            ax = axes[r, j]
+            add_panel_label(ax, r * n + j, fontsize=LABEL_FONTSIZE)
+            if j == 0:
+                ax.set_ylabel(f"ALE on {HEAD_LABELS[head].split(' (')[0]}", fontsize=LABEL_FONTSIZE)
+            if r == len(HEADS) - 1:
+                ax.set_xlabel(FEATURE_DISPLAY[feat], fontsize=LABEL_FONTSIZE)
+            if head not in curves:
+                if j == n // 2:
+                    mark_not_modelled(ax)
+                else:
+                    ax.set_xticks([])
+                    ax.set_yticks([])
+                for s in ax.spines.values():
+                    s.set_visible(False)
+                continue
+            y = curves[head][feat]
+            pos = np.arange(len(y))
+            ax.plot(pos, y, ls="none", marker="o", ms=MARKER_SIZE, color=factor_color(feat))
+            ax.axhline(0.0, color="0.55", lw=0.5, ls=":")
+            ax.margins(y=0.22)
+            ax.set_xticks(pos, [format_level(v) for v in raw[feat]], fontsize=TICK_LABELSIZE)
+            ax.set_xlim(-0.5, len(y) - 0.5)
+    fig.suptitle(
+        f"{metric_label(metric, log=True)} — site average, between-seed and within-seed heads",
+        fontsize=LABEL_FONTSIZE,
+        y=0.995,
+    )
+    fig.tight_layout(pad=0.35, rect=(0, 0, 1, 0.965))
+    save_figure(fig, f"ale_{metric}", out_dir=out)
+    plt.close(fig)
+
+
+def main() -> None:
+    out = out_dir("ale_effects")
+    X, raw = grid_sample()
+    rows: list[dict] = []
+    for metric in METRICS:
+        curves = {}
+        for head in HEADS:
+            if head_available(head, metric):
+                print(f"ALE {head} {metric} …")
+                curves[head] = head_curves(head, metric, X, raw, rows)
+        plot_heads(curves, raw, metric, out)
     tab = pd.DataFrame(rows)
     tab.to_csv(out / "ale_curves.csv", index=False)
-    amp = amplitude_table(tab, ["metric", "model", "feature"])
+    amp = amplitude_table(tab, ["metric", "head", "feature"])
     amp.to_csv(out / "ale_effect_range.csv", index=False)
-    meta = {"partition": partition, "subsample_n": int(len(X)), "model": "ngboost_mu"}
-    (out / "ale_meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
-
+    (out / "ale_meta.json").write_text(
+        json.dumps({"sample": "243-cell design grid", "heads": list(HEADS)}, indent=2),
+        encoding="utf-8",
+    )
     lines = [
-        f"# ALE marginal effects (central IM) — {PARTITION_LABELS[partition]}",
+        "# ALE of the three hierarchical heads (Fig16)",
         "",
         "## Definitions",
         "",
-        r"- Response: \(Y=\ln\chi\); model: NGBoost \(\mu\) for this partition.",
-        r"- Estimator: 1D accumulated local effects at the three observed levels of each "
-        "design factor, centered by level counts. Drawn as markers only.",
-        "- Features: five z-scored design factors (no `node_z`). Evaluation on a holdout subsample.",
+        r"- Heads: \(\mu\), \(\sigma_{\mathrm{between}}\) and \(\sigma_{\mathrm{within}}\), all in "
+        r"units of \(\log\chi\) (\(\log\) = natural log).",
+        "- 1D accumulated local effects at the three observed levels, centered by level "
+        "counts, evaluated on the 243-cell grid. Markers only.",
+        r"- f0 \(\sigma_{\mathrm{within}}\): observed per-cell RMS, since the Normal on its bimodal "
+        r"\(\log\sigma_{\mathrm{within},j}\) overstates the second moment.",
         "",
         "## Effect amplitude (max − min over the three levels)",
         "",
         amp.to_markdown(index=False, floatfmt=".4f"),
         "",
-        "## Output files",
-        "",
-        "| File | Content |",
-        "|------|---------|",
-        "| `ale_curves.csv` | ALE per metric × factor level |",
-        "| `ale_effect_range.csv` | amplitude summary |",
-        "| `ale_<metric>.pdf` | marker ALE per factor |",
-        "| `ale_meta.json` | subsample size |",
-        "",
     ]
     (out / "summary.md").write_text("\n".join(lines), encoding="utf-8")
     print(f"Wrote {out}")
-
-
-def main() -> None:
-    for partition in PARTITIONS:
-        run_partition(partition)
 
 
 if __name__ == "__main__":
