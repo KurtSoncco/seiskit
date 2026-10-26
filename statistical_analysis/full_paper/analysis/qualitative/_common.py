@@ -2,9 +2,9 @@
 
 Four sampling modes (samples + geomean±1σ over that pool)::
 
-  center_node_one_seed   — node 50 × seed 0 (single realization)
+  center_node_one_seed   — node 50 × seed ``SEED_IDX`` (single realization)
   center_node_all_seeds  — node 50 × all seeds
-  one_seed_all_nodes     — seed 0 × all nodes
+  one_seed_all_nodes     — seed ``SEED_IDX`` × all nodes
   all_seeds_all_nodes    — all seeds × all nodes (flattened)
 
 Each 3×3 figure is an \\(r_h \\times a_{hv}\\) grid. Within a panel, all CoV
@@ -20,6 +20,8 @@ from typing import Literal
 
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.axes import Axes
+from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 
@@ -30,7 +32,6 @@ if str(_FULL_PAPER) not in sys.path:
 
 from config import (  # noqa: E402
     BOX_ROOT,
-    DATA_LINEWIDTH,
     FIG_DPI,
     LABEL_FONTSIZE,
     TICK_LABELSIZE,
@@ -57,7 +58,8 @@ AHV_LIST = [1.0, 10.0, 50.0]
 CENTER_CH = 50
 N_SEEDS = 100
 N_NODES = 101
-SEED_IDX = 0
+# 0-based within-cell index; join_master seed id REPRESENTATIVE_SEED = 71.
+SEED_IDX = 70
 
 Mode = Literal[
     "center_node_one_seed",
@@ -67,9 +69,9 @@ Mode = Literal[
 ]
 
 MODE_SUBTITLE: dict[Mode, str] = {
-    "center_node_one_seed": f"center node, seed {SEED_IDX}",
+    "center_node_one_seed": f"center node, seed {SEED_IDX + 1}",
     "center_node_all_seeds": f"center node, {N_SEEDS} seeds per geomean",
-    "one_seed_all_nodes": f"seed {SEED_IDX}, all {N_NODES} nodes",
+    "one_seed_all_nodes": f"seed {SEED_IDX + 1}, all {N_NODES} nodes",
     "all_seeds_all_nodes": f"all {N_SEEDS} seeds × all {N_NODES} nodes",
 }
 
@@ -81,14 +83,31 @@ DOC_WIDTH_3X3, FIG_HEIGHT_3X3 = figsize(aspect=0.95)
 FREQ_LIM = (1e-1, 1e1)
 TF_LIM = (5e-1, 5e2)
 
-# CoV colors (0.1, 0.2, 0.3): colorblind-safe, no red–green pair; black reserved for 1D.
-COV_COLORS = ("#004488", "#EE7733", "#AA3377")  # deep blue / vivid orange / purple
-COV_STYLE: dict[float, dict[str, str]] = {
+# CoV 0.1, 0.2, 0.3. Red is the lowest CoV, the curve nearest the 1D line.
+# Tol Bright red (#EE6677) is only 3.1:1 on white and about 2:1 against its own
+# 0.4-alpha band. Nature asks for a colour-blind-safe palette (Wong, Nat. Methods
+# 2011) and for marks that stay readable; Tol's low-vision bar for a line on
+# white is 4.5:1. Vibrant red and blue clear that. A grass green at the same
+# lightness collapses onto that red under deuteranopia, the pairing Nature
+# shows as failing, so the green is a darker bluish green (about 4.5:1 on
+# white, and still separate from both companions under protan and deutan
+# simulation). Black solid is reserved for 1D. Dash pattern is the second cue.
+COV_COLORS = ("#CC3311", "#0077BB", "#008862")  # vibrant red / vibrant blue / bluish green
+COV_LINESTYLES = (
+    (0, (5.0, 2.0)),  # dashed
+    (0, (1.0, 1.3)),  # dotted
+    (0, (7.0, 2.0, 2.0, 2.0)),  # long dash-dot
+)
+COV_STYLE: dict[float, dict] = {
     cov: {"color": color, "ls": ls, "label": f"CoV = {cov}"}
-    for cov, color, ls in zip(COV_LIST, COV_COLORS, ("-", "--", "-."))
+    for cov, color, ls in zip(COV_LIST, COV_COLORS, COV_LINESTYLES)
 }
+# Strong enough that the ±1σ fill reads in a small panel. The geomean strokes
+# stay darker than the fill because the CoV colors themselves are dark.
+BAND_ALPHA = 0.5
+LW_GEOMEAN = 1.8
 COLOR_1D = "#000000"
-LW_1D = 2.0
+LW_1D = 2.4
 
 
 def case_figure_dir(case: Mode, layout: str = "3x3") -> Path:
@@ -126,21 +145,22 @@ def cell_start(vs1: float, cov: float, rh: float, ahv: float) -> int:
 MAX_PLOT_CURVES = 200
 
 
-def stack_for_case(tf_all: np.ndarray, i0: int, mode: Mode) -> np.ndarray:
+def stack_for_case(tf_all: np.ndarray, i0: int, mode: Mode, seed_idx: int = SEED_IDX) -> np.ndarray:
     """Return ``(n_curves, n_freq)`` stack for *mode* starting at cell index *i0*.
 
+    *seed_idx* (0-based within the cell) applies to the one-seed modes only.
     ``all_seeds_all_nodes`` uses float32 to limit RAM (~3 GB mmap × full copy).
     """
     if mode == "center_node_one_seed":
         # Shape (1, n_freq) so geomean band collapses to the single curve.
         return np.asarray(
-            tf_all[i0 + SEED_IDX : i0 + SEED_IDX + 1, CENTER_CH, :],
+            tf_all[i0 + seed_idx : i0 + seed_idx + 1, CENTER_CH, :],
             dtype=np.float64,
         )
     if mode == "center_node_all_seeds":
         return np.asarray(tf_all[i0 : i0 + N_SEEDS, CENTER_CH, :], dtype=np.float64)
     if mode == "one_seed_all_nodes":
-        return np.asarray(tf_all[i0 + SEED_IDX, :, :], dtype=np.float64)
+        return np.asarray(tf_all[i0 + seed_idx, :, :], dtype=np.float64)
     if mode == "all_seeds_all_nodes":
         block = np.asarray(tf_all[i0 : i0 + N_SEEDS, :, :], dtype=np.float32)
         return block.reshape(N_SEEDS * block.shape[1], -1)
@@ -194,7 +214,7 @@ def load_data(h: float, vs1: float) -> tuple[np.ndarray, np.ndarray, np.ndarray,
 
 
 def plot_tf_panel(
-    ax: plt.Axes,
+    ax: Axes,
     freq: np.ndarray,
     tf_all: np.ndarray,
     freq_1d: np.ndarray,
@@ -204,15 +224,17 @@ def plot_tf_panel(
     rh: float,
     ahv: float,
     mode: Mode,
+    seed_idx: int = SEED_IDX,
 ) -> None:
     """Overlay CoV samples + geomean±1σ (log|TF|) and the 1D baseline on *ax*."""
     max(1, MAX_PLOT_CURVES // len(COV_LIST))
+    geomeans: list[tuple[np.ndarray, str, object]] = []
     for i_cov, cov in enumerate(COV_LIST):
         style = COV_STYLE[cov]
         color = style["color"]
         ls = style["ls"]
         i0 = cell_start(vs1, cov, rh, ahv)
-        stack = stack_for_case(tf_all, i0, mode)
+        stack = stack_for_case(tf_all, i0, mode, seed_idx)
         geo, lo, hi = _geomean_band(stack)
         # plot_stack = _subsample_stack(stack, n_max, seed=i_cov)
 
@@ -225,21 +247,26 @@ def plot_tf_panel(
         #    zorder=2,
         # )
 
+        # higher CoV = wider band, so it goes further back
         ax.fill_between(
             freq,
             lo,
             hi,
             facecolor=color,
-            alpha=0.25,
+            alpha=BAND_ALPHA,
             edgecolor="none",
-            zorder=3,
+            zorder=2.5 - 0.1 * i_cov,
             label="_nolegend_",
         )
-        ax.plot(freq, geo, color=color, ls=ls, lw=DATA_LINEWIDTH, zorder=4)
+        geomeans.append((geo, color, ls))
         # ax.plot(freq, lo, color=color, ls=ls, lw=0.55, alpha=0.70, zorder=4)
         # ax.plot(freq, hi, color=color, ls=ls, lw=0.55, alpha=0.70, zorder=4)
 
-    ax.plot(freq_1d, tf_1d, color=COLOR_1D, ls="-", lw=LW_1D, zorder=1)
+    # Above the bands so the baseline stays readable, below the geomeans.
+    ax.plot(freq_1d, tf_1d, color=COLOR_1D, ls="-", lw=LW_1D, zorder=3)
+    # Lowest CoV last, so the curve nearest the 1D line is not covered.
+    for geo, color, ls in reversed(geomeans):
+        ax.plot(freq, geo, color=color, ls=ls, lw=LW_GEOMEAN, zorder=4)
 
     ax.set_xscale("log")
     ax.set_yscale("log")
@@ -257,7 +284,7 @@ def _legend_handles() -> list:
             [0],
             color=COV_STYLE[cov]["color"],
             ls=COV_STYLE[cov]["ls"],
-            lw=DATA_LINEWIDTH,
+            lw=LW_GEOMEAN,
             label=COV_STYLE[cov]["label"],
         )
         for cov in COV_LIST
@@ -266,8 +293,8 @@ def _legend_handles() -> list:
         Patch(
             facecolor=TOL_BRIGHT["gray"],
             edgecolor="none",
-            alpha=0.45,
-            label=r"Geomean $\pm 1\sigma$ ($\ln(\left| TF \right|)$)",
+            alpha=BAND_ALPHA,
+            label=r"Geomean $\pm 1\sigma$ ($\log\left| TF \right|$)",
         )
     )
     handles.append(
@@ -302,10 +329,13 @@ def plot_3x3_figure(
     h: float,
     vs1: float,
     mode: Mode,
-) -> plt.Figure:
+    seed_idx: int = SEED_IDX,
+    subtitle: str | None = None,
+) -> Figure:
     r"""Build the 3×3 log–log |TF| figure for one (H, Vs1) and *mode*.
 
     Rows vary \(r_h\), columns vary \(a_{hv}\); CoV levels share each panel.
+    One-seed modes use the same *seed_idx* in every cell.
     """
     fig = plt.figure(figsize=(DOC_WIDTH_3X3, FIG_HEIGHT_3X3))
     gs = fig.add_gridspec(
@@ -320,7 +350,7 @@ def plot_3x3_figure(
     )
     header = fig.add_subplot(gs[0, 0])
     header.axis("off")
-    gs_panels = gs[1, 0].subgridspec(3, 3, wspace=0.10, hspace=0.14)
+    gs_panels = gs[1, 0].subgridspec(3, 3, wspace=0.18, hspace=0.14)
     axes = np.empty((3, 3), dtype=object)
     for r in range(3):
         for c in range(3):
@@ -342,6 +372,7 @@ def plot_3x3_figure(
             rh=rh,
             ahv=ahv,
             mode=mode,
+            seed_idx=seed_idx,
         )
 
         add_panel_label(ax, i)
@@ -376,7 +407,7 @@ def plot_3x3_figure(
     header.text(
         0.5,
         0.98,
-        _subtitle(h, vs1, mode),
+        subtitle or _subtitle(h, vs1, mode),
         transform=header.transAxes,
         ha="center",
         va="top",
@@ -388,7 +419,7 @@ def plot_3x3_figure(
         ncol=5,
         fontsize=TICK_LABELSIZE,
         frameon=False,
-        handlelength=2.2,
+        handlelength=3.0,
         columnspacing=1.0,
         borderaxespad=0.0,
         labelspacing=0.15,

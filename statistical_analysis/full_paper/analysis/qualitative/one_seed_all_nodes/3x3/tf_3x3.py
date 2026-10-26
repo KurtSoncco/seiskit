@@ -1,4 +1,4 @@
-"""3×3 |TF| figure: one seed (seed 0) × all nodes."""
+"""3×3 |TF| figure: one seed (``SEED_IDX``) × all nodes."""
 
 from __future__ import annotations
 

@@ -27,7 +27,9 @@ Peak algorithm parameters (from Box manifests): `peak_method=window_max`,
 | Script | Role |
 |--------|------|
 | [`plot_peak_stability.py`](plot_peak_stability.py) | Nature PDFs for appendix peak QA (from Box stability metrics / PNGs) |
+| [`plot_window_approach.py`](plot_window_approach.py) | Supplemental figure: one design point with the midpoint windows, and the distribution of local-peak counts by mode |
 
 Run::
 
     python analysis/appendix_im/plot_peak_stability.py
+    python analysis/appendix_im/plot_window_approach.py

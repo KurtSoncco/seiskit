@@ -1,8 +1,8 @@
 """Two-panel model-scheme figure for a representative Vs realization.
 
 Panel (a): outside-domain free-field BC strips + domain flanks + main window,
-with dimension arrows for Lx,var and L_array. Panel (b): zoom with spike
-geophones (center-only or full array).
+with dimension arrows labeled only by distance (500 m variability window,
+200 m array). Panel (b): zoom with spike geophones (center-only or full array).
 
 Paper targets:
   - Full paper → array receivers (FIG_WIDTH = 7 in, 600 dpi)
@@ -59,13 +59,16 @@ CONF_FIGSIZE = (CONF_FIG_WIDTH, CONF_FIG_WIDTH * 0.75)
 EXPORT_FORMATS = ("pdf", "svg")
 
 # Conference paper isn't Nature-constrained; all text there is a flat 10 pt
-# (overrides the full paper's LABEL_FONTSIZE/TICK_LABELSIZE/ANNOTATION_FONTSIZE/
-# PANEL_LABEL_SIZE, which stay 7/6/6/8 pt for the "full" target).
+# (overrides the full paper's 9 / 8 / 8 / 10 pt labels / ticks / annotations /
+# panel letters). Those full-paper sizes already meet Earthquake Spectra /
+# SAGE artwork practice (≥ 8 pt after reduction; no type below 6 pt).
 CONFERENCE_FONTSIZE = 10
+BOX_LINEWIDTH = DATA_LINEWIDTH * 1.4  # dashed windows; 40% heavier than data strokes
 
 VMIN, VMAX = 140.0, 340.0
 LX_VAR = 500.0
 ZOOM_HALF = 100.0
+L_ARRAY = 2.0 * ZOOM_HALF
 N_RECEIVERS = 101
 RECEIVER_COLOR = COLORBLIND_COLORS[1]
 SPIKE_DEPTH = 1.0  # m — shaft length into the ground
@@ -148,9 +151,17 @@ def _xaxis_on_top(ax: plt.Axes) -> None:
         bottom=False,
         labeltop=True,
         labelbottom=False,
+        pad=1.5,
     )
     ax.spines["top"].set_visible(True)
     ax.spines["bottom"].set_visible(False)
+
+
+def _bold_zero_xticks(ax: plt.Axes) -> None:
+    """Keep the center tick label visually dominant on both rows."""
+    for lab, loc in zip(ax.get_xticklabels(), ax.get_xticks()):
+        if loc == 0:
+            lab.set_fontweight("bold")
 
 
 def _no_xaxis(ax: plt.Axes) -> None:
@@ -175,7 +186,7 @@ def _draw_boxes(ax: plt.Axes, lz: float) -> None:
             lz,
             fill=False,
             linestyle="--",
-            linewidth=DATA_LINEWIDTH,
+            linewidth=BOX_LINEWIDTH,
             edgecolor="black",
             zorder=5,
         )
@@ -188,7 +199,7 @@ def _draw_boxes(ax: plt.Axes, lz: float) -> None:
             lz,
             fill=False,
             linestyle="--",
-            linewidth=DATA_LINEWIDTH,
+            linewidth=BOX_LINEWIDTH,
             edgecolor="red",
             zorder=6,
         )
@@ -308,10 +319,10 @@ def plot_model_scheme(
         height_ratios=[1.0, 1.0],
         wspace=0.22,
         hspace=0.38,
-        left=0.08,
-        right=0.90,
-        top=0.88,
-        bottom=0.04,
+        left=0.078,
+        right=0.905,
+        top=0.93,
+        bottom=0.03,
     )
 
     ax_ff_l = fig.add_subplot(gs[0, 0])
@@ -347,7 +358,8 @@ def plot_model_scheme(
         _no_xaxis(ax_ff)
 
     ax_ff_l.set_yticks(yticks)
-    ax_ff_l.set_ylabel("Depth (m)", fontsize=fs_label)
+    ax_ff_l.set_ylabel("Depth (m)", fontsize=fs_label, labelpad=4)
+    ax_ff_l.tick_params(axis="y", pad=1.5)
     ax_ff_r.tick_params(left=False, labelleft=False)
 
     # --- Domain flanks + main ---
@@ -364,6 +376,7 @@ def plot_model_scheme(
     ax_fl.set_xticks([-750])
     ax_fr.set_xticks([750])
     ax_main.set_xticks([-300, 0, 300])
+    _bold_zero_xticks(ax_main)
 
     # Open seams between domain panels
     ax_fl.spines["left"].set_visible(False)
@@ -382,16 +395,24 @@ def plot_model_scheme(
         ax_main,
         -LX_VAR / 2,
         LX_VAR / 2,
-        52.0,
+        51.5,
         r"$500\,\mathrm{m}$",
         color="black",
         fontsize=fs_annot,
     )
+    _dimension_arrow(
+        ax_main,
+        -L_ARRAY / 2,
+        L_ARRAY / 2,
+        57.5,
+        r"$200\,\mathrm{m}$",
+        color="red",
+        fontsize=fs_annot,
+    )
 
-    # Let's add "See (b). inside the red box"
     ax_main.text(
         -ZOOM_HALF + 5,
-        2,  # Same height as subfigure label
+        2,
         "See (b)",
         ha="left",
         va="top",
@@ -399,28 +420,15 @@ def plot_model_scheme(
         fontsize=fs_label,
         transform=ax_main.transData,
         bbox={
-            "boxstyle": "round,pad=0.3",
+            "boxstyle": "round,pad=0.25",
             "facecolor": "white",
             "edgecolor": "none",
-            "alpha": 0.7,
-            "pad": 0.8,
+            "alpha": 0.95,
         },
+        zorder=9,
     )
 
-    add_panel_label(ax_main, 0, fontsize=fs_panel)
-
-    # Full-model label centered over domain columns (flanks + main), not FF
-    pos_fl = ax_fl.get_position()
-    pos_fr = ax_fr.get_position()
-    # fig.text(
-    #     0.5 * (pos_fl.x0 + pos_fr.x1),
-    #     0.96,
-    #     r"Full model $L_x = 1500\,\mathrm{m}$",
-    #     ha="center",
-    #     va="top",
-    #     fontsize=8,
-    #     transform=fig.transFigure,
-    # )
+    add_panel_label(ax_main, 0, fontsize=fs_panel, alpha=0.9)
 
     # --- Panel (b) ---
     im = ax_b.imshow(vs, extent=full_extent, **imshow_kw)
@@ -431,29 +439,21 @@ def plot_model_scheme(
     ax_b.tick_params(labelsize=fs_tick)
     _xaxis_on_top(ax_b)
     ax_b.set_xticks([-100, -50, 0, 50, 100])
-    ax_b.set_ylabel("Depth (m)", fontsize=fs_label)
+    _bold_zero_xticks(ax_b)
+    ax_b.set_ylabel("Depth (m)", fontsize=fs_label, labelpad=4)
+    ax_b.tick_params(axis="y", pad=1.5)
 
     if receivers == "center":
         rx = np.array([0.0])
     else:
         rx = np.linspace(-ZOOM_HALF, ZOOM_HALF, N_RECEIVERS)
     _draw_spike_geophones(ax_b, rx)
-    add_panel_label(ax_b, 1, fontsize=fs_panel)
-
-    fig.text(
-        0.5 * (pos_fl.x0 + pos_fr.x1),
-        0.95,
-        "Distance from center (m)",
-        ha="center",
-        va="top",
-        fontsize=fs_label,
-        transform=fig.transFigure,
-    )
+    add_panel_label(ax_b, 1, fontsize=fs_panel, alpha=0.9)
 
     cbar = fig.colorbar(im, cax=cax, extend="max")
-    cbar.set_label(r"$V_{s1}$ (m/s)", fontsize=fs_label)
+    cbar.set_label(r"$V_{s1}$ (m/s)", fontsize=fs_label, labelpad=6)
     cbar.set_ticks(np.arange(VMIN, VMAX + 1, 40))
-    cbar.ax.tick_params(labelsize=fs_tick)
+    cbar.ax.tick_params(labelsize=fs_tick, pad=1.5)
 
     # Robust width match: pin panel (b) to the outer edges of the FF strips
     # (same total width as the 5-panel top row, including wspace gaps).
@@ -462,6 +462,19 @@ def plot_model_scheme(
     bb_r = ax_ff_r.get_position()
     bb_b = ax_b.get_position()
     ax_b.set_position([bb_l.x0, bb_b.y0, bb_r.x1 - bb_l.x0, bb_b.height])
+    _bold_zero_xticks(ax_main)
+    _bold_zero_xticks(ax_b)
+
+    fig.text(
+        0.5 * (bb_l.x0 + bb_r.x1),
+        0.995,
+        "Distance from center (m)",
+        ha="center",
+        va="top",
+        fontsize=fs_label,
+        transform=fig.transFigure,
+        clip_on=False,
+    )
 
     return fig
 
