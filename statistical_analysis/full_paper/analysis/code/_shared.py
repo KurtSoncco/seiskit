@@ -37,9 +37,15 @@ CHI_QBM_ROOT = BOX_ROOT / "full_paper" / "figures" / "chi_qbm"
 CHI_QBM_MODELS = CHI_QBM_ROOT / "models"
 CHI_QBM_TRAIN = CHI_QBM_ROOT / "train_qbm"
 CHI_QBM_COMPARE = CHI_QBM_ROOT / "compare_models"
+SEED_SPLIT_PATH = BOX_ROOT / "full_paper" / "figures" / "splits" / "seed_split.json"
+LEGACY_SEED_SPLIT_PATH = CHI_QBM_TRAIN / "seed_split.json"
 CENTRAL_VARIABILITY = BOX_ROOT / "full_paper" / "figures" / "chi_variables" / "central_variability"
 WITHIN_PER_SEED_PATH = CENTRAL_VARIABILITY / "within_per_seed.csv"
 BETWEEN_PER_NODE_PATH = CENTRAL_VARIABILITY / "between_per_node.csv"
+# f0 within-seed SD from the sub-bin (parabolic) peak; the bin-picked SD is often 0.
+F0_WITHIN_INTERP_PATH = (
+    BOX_ROOT / "full_paper" / "figures" / "chi_variables" / "f0_interp" / "within_per_seed_f0_interp.csv"
+)
 
 N_NODES = 101
 N_SEEDS = 100
@@ -66,20 +72,29 @@ SAMPLE_PARTITION: dict[Sample, str] = {
     "center_node_all_seeds": "between",
 }
 SAMPLE_LABELS: dict[Sample, str] = {
-    "one_seed_all_nodes": rf"one seed, all $N_x={N_NODES}$ nodes (within-seed)",
-    "center_node_all_seeds": rf"center node, all $N_s={N_SEEDS}$ seeds (between-seed)",
+    "one_seed_all_nodes": rf"one seed, all $N_{{\mathrm{{nodes}}}}={N_NODES}$ nodes (within-seed)",
+    "center_node_all_seeds": rf"center node, all $N_{{\mathrm{{seeds}}}}={N_SEEDS}$ seeds (between-seed)",
 }
 
 
-def first_seed(df: pd.DataFrame) -> int:
-    """Lowest seed id present (the qualitative figures' seed 0)."""
-    return int(np.min(df["seed"].to_numpy()))
+# join_master seed id (1-based) of the single realization used for every
+# one-seed sample; index 70 in tf_per_sample (qualitative ``SEED_IDX``).
+# Smallest mean |rank − 50| of the seed geomean exp(μ_seeds,j) over all 243
+# cells × 5 metrics (median rank 47; per-metric medians 43–58).
+REPRESENTATIVE_SEED = 71
+
+
+def representative_seed(df: pd.DataFrame) -> int:
+    """Seed id of the one-seed sample; raises if *df* does not contain it."""
+    if not (df["seed"] == REPRESENTATIVE_SEED).any():
+        raise ValueError(f"seed {REPRESENTATIVE_SEED} not in data")
+    return REPRESENTATIVE_SEED
 
 
 def select_sample(df: pd.DataFrame, sample: Sample) -> pd.DataFrame:
     """Rows for one seed × all nodes, or center node × all seeds."""
     if sample == "one_seed_all_nodes":
-        return df.loc[df["seed"] == first_seed(df)].reset_index(drop=True)
+        return df.loc[df["seed"] == representative_seed(df)].reset_index(drop=True)
     if sample == "center_node_all_seeds":
         return df.loc[df["node"] == CENTER_NODE].reset_index(drop=True)
     raise ValueError(f"unknown sample: {sample!r}")
@@ -96,7 +111,7 @@ PARTITION_SAMPLE: dict[str, Sample] = {
 }
 PARTITION_LABELS = {
     "between": "Between-seed (center node, all seeds)",
-    "within": "Within-seed, single realization (seed 1, all nodes)",
+    "within": f"Within-seed, single realization (seed {REPRESENTATIVE_SEED}, all nodes)",
 }
 NGB_FEATURES = list(ZCOLS)
 # Within-seed holdout groups contiguous node blocks (one seed ⇒ no seed groups).
@@ -131,8 +146,8 @@ def partition_split(df: pd.DataFrame, partition: str) -> tuple[np.ndarray, np.nd
 SpreadKind = Literal["within", "between"]
 SPREAD_KINDS: tuple[SpreadKind, ...] = ("within", "between")
 SPREAD_LABELS = {
-    "within": rf"Within-seed spread $s_W$ (all $N_s={N_SEEDS}$ seeds)",
-    "between": rf"Between-seed spread $s_B$ (all $N_x={N_NODES}$ nodes)",
+    "within": rf"Within-seed spread $\sigma_{{\mathrm{{within}},j}}$ (all $N_{{\mathrm{{seeds}}}}={N_SEEDS}$ seeds)",
+    "between": rf"Between-seed spread $\sigma_{{\mathrm{{nodes}},i}}$ (all $N_{{\mathrm{{nodes}}}}={N_NODES}$ nodes)",
 }
 SPREAD_COLUMN = {"within": "s_W", "between": "s_B"}
 SPREAD_REPLICATE = {"within": "seed", "between": "node"}
@@ -141,13 +156,33 @@ SPREAD_REPLICATE = {"within": "seed", "between": "node"}
 SPREAD_ZERO_TOL = 1e-10
 
 
+def load_within_per_seed(metric: str) -> pd.DataFrame:
+    """``within_per_seed.csv`` rows of *metric*.
+
+    For ``f_ratio``, ``s_W`` and ``s_W_sq`` come from the interpolated peak
+    (``chi_variables/f0_within_target.py``); ``mu_j`` stays the published value.
+    """
+    raw = pd.read_csv(WITHIN_PER_SEED_PATH)
+    raw = raw[raw["metric"] == metric].reset_index(drop=True)
+    if metric != "f_ratio":
+        return raw
+    keys = [*FACTORS, "seed"]
+    interp = pd.read_csv(F0_WITHIN_INTERP_PATH)[[*keys, "s_W", "s_W_sq"]]
+    out = raw.drop(columns=["s_W", "s_W_sq"]).merge(interp, on=keys, how="left", validate="one_to_one")
+    if out["s_W"].isna().any():
+        raise ValueError(f"{F0_WITHIN_INTERP_PATH} misses {int(out['s_W'].isna().sum())} f0 rows")
+    return out[raw.columns]
+
+
 def load_spread(kind: SpreadKind, metric: str) -> pd.DataFrame:
     """Per-replicate spread table for *metric* with design columns, ``Z = ln s``,
     a ``zero`` flag (s < SPREAD_ZERO_TOL) and the holdout ``group``
     (seed for within, node block for between)."""
-    path = WITHIN_PER_SEED_PATH if kind == "within" else BETWEEN_PER_NODE_PATH
-    raw = pd.read_csv(path)
-    raw = raw[raw["metric"] == metric].reset_index(drop=True)
+    if kind == "within":
+        raw = load_within_per_seed(metric)
+    else:
+        raw = pd.read_csv(BETWEEN_PER_NODE_PATH)
+        raw = raw[raw["metric"] == metric].reset_index(drop=True)
     df = add_design_columns(raw, include_node_z=False)
     s = df[SPREAD_COLUMN[kind]].to_numpy(dtype=float)
     df["spread"] = s
@@ -223,19 +258,52 @@ def seed_grouped_split_indices(
     return tr, te
 
 
+def held_out_seeds() -> tuple[list[int], list[int]] | None:
+    """(train_seeds, test_seeds) from the shared split file, if one exists.
+
+    The split lives under ``figures/splits/``. A split written by the retired
+    QBM pipeline is copied there on first use so every model keeps the same
+    held-out seeds.
+    """
+    for path in (SEED_SPLIT_PATH, LEGACY_SEED_SPLIT_PATH):
+        if not path.is_file():
+            continue
+        meta = json.loads(path.read_text(encoding="utf-8"))
+        if path != SEED_SPLIT_PATH:
+            SEED_SPLIT_PATH.parent.mkdir(parents=True, exist_ok=True)
+            SEED_SPLIT_PATH.write_text(
+                json.dumps(
+                    {"train_seeds": meta["train_seeds"], "test_seeds": meta["test_seeds"]},
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+        return list(meta["train_seeds"]), list(meta["test_seeds"])
+    return None
+
+
 def load_or_make_split(df: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
-    """Reuse chi_qbm seed_split.json seed lists when available."""
-    split_path = CHI_QBM_TRAIN / "seed_split.json"
-    if split_path.is_file():
-        meta = json.loads(split_path.read_text(encoding="utf-8"))
-        train_seeds = set(meta["train_seeds"])
-        test_seeds = set(meta["test_seeds"])
-        seeds = df["seed"].to_numpy()
-        tr = np.flatnonzero(np.isin(seeds, list(train_seeds)))
-        te = np.flatnonzero(np.isin(seeds, list(test_seeds)))
+    """Seed-grouped holdout shared by every model (``figures/splits/seed_split.json``)."""
+    seeds = df["seed"].to_numpy()
+    split = held_out_seeds()
+    if split is not None:
+        tr = np.flatnonzero(np.isin(seeds, split[0]))
+        te = np.flatnonzero(np.isin(seeds, split[1]))
         if len(tr) and len(te):
             return tr, te
-    return seed_grouped_split_indices(df)
+    tr, te = seed_grouped_split_indices(df)
+    SEED_SPLIT_PATH.parent.mkdir(parents=True, exist_ok=True)
+    SEED_SPLIT_PATH.write_text(
+        json.dumps(
+            {
+                "train_seeds": sorted(int(s) for s in np.unique(seeds[tr])),
+                "test_seeds": sorted(int(s) for s in np.unique(seeds[te])),
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    return tr, te
 
 
 def save_split(
