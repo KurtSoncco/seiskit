@@ -44,7 +44,6 @@ from _shared import (  # noqa: E402,F401
     VAL_SEED,
     ZCOLS,
     add_design_columns,
-    first_seed,
     fmt,
     lag1_pearson,
     load_or_make_split,
@@ -56,6 +55,7 @@ from _shared import (  # noqa: E402,F401
     partition_split,
     pinball_loss,
     r2_score,
+    representative_seed,
     rmse,
     seed_grouped_split_indices,
     spread_split,
@@ -69,6 +69,8 @@ from config import figure_dir  # noqa: E402
 TRAIN_SUBSAMPLE_FRAC = 0.10
 TRAIN_SUBSAMPLE_SEED = 2
 MAX_ESTIMATORS = 200
+# Hierarchical models (one row per cell × seed) still improve at 200 trees.
+HIER_MAX_ESTIMATORS = 2000
 EARLY_STOPPING_ROUNDS = 20
 
 
@@ -98,10 +100,8 @@ def spread_dir(kind: str, *parts: str) -> Path:
     return path
 
 
-def spread_model_path(kind: str, metric: str, part: str = "normal") -> Path:
-    """part: 'normal' (ln s) or 'zero' (f0 Bernoulli for s < SPREAD_ZERO_TOL)."""
-    stem = "spread" if part == "normal" else "spread_zero"
-    return spread_dir(kind, "models") / f"{stem}_{metric}.pkl"
+def spread_model_path(kind: str, metric: str) -> Path:
+    return spread_dir(kind, "models") / f"spread_{metric}.pkl"
 
 
 def surfaces_dir() -> Path:

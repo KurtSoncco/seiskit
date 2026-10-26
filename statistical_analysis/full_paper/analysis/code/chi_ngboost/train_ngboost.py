@@ -1,11 +1,18 @@
-"""Train Normal NGBoost on χ ratios (Y = ln χ).
+"""Train Normal NGBoost on χ ratios (Y = ln χ): legacy partitions and the pooled model.
 
-Default (``--partition all``) trains two single-partition models so the
-predictive scale σ is one variance, never both:
+Paper 1 uses the hierarchy instead (``train_seed_mean.py`` on μ_j and
+``train_spread.py`` on ln s_W; see ``hierarchy.py``). This module keeps the
+shared learner (``fit_one``, ``predict_params``, ``BASE_LEARNER``) and the
+pooled node×seed fit for chi_joint / chi_sr / Sobol. The center-node and
+seed-1 partitions below are retired from Paper 1: the center-node σ is
+\\(s_{B,i}\\) at one node, not σ_μ, and the seed-1 rows have lag-1 correlation
+≈ 0.99, so their PIT is overconfident.
+
+``--partition all`` trains the two legacy single-partition models:
 
 - ``between`` — center node × all seeds; σ is between-seed dispersion.
   Holdout = held-out seeds (same seed lists as chi_qbm when available).
-- ``within`` — first seed × all nodes; σ is within-seed (node-to-node)
+- ``within`` — representative seed × all nodes; σ is within-seed (node-to-node)
   dispersion around the design-cell mean. Holdout = held-out contiguous node
   blocks (a single seed has no seed groups).
 
@@ -96,12 +103,12 @@ def _subsample_train(tr_idx: np.ndarray, groups: np.ndarray, frac: float, seed: 
     return np.concatenate(keep)
 
 
-def _ngb_params() -> dict:
+def _ngb_params(n_estimators: int = MAX_ESTIMATORS) -> dict:
     return dict(
         Dist=Normal,
         Score=LogScore,
         Base=BASE_LEARNER,
-        n_estimators=MAX_ESTIMATORS,
+        n_estimators=n_estimators,
         learning_rate=0.05,
         minibatch_frac=1.0,
         col_sample=1.0,
@@ -110,8 +117,8 @@ def _ngb_params() -> dict:
     )
 
 
-def fit_one(X_fit, y_fit, X_val, y_val):
-    model = NGBRegressor(**_ngb_params())
+def fit_one(X_fit, y_fit, X_val, y_val, n_estimators: int = MAX_ESTIMATORS):
+    model = NGBRegressor(**_ngb_params(n_estimators))
     model.fit(
         X_fit,
         y_fit,
