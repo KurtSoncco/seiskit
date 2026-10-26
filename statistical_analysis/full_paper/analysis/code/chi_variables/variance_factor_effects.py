@@ -2,10 +2,14 @@ r"""Parallel-slope variance figure across design factors.
 
 Reads ``cell_summary.csv`` and writes ``parallel_slopes`` under
 ``figure_dir("chi_variables", "variance_factor_effects")``: a metric × factor
-grid of \(\overline{s}_W\), \(\sigma_\mu\), \(\sigma_{\mathrm{total}}\)
-(rms of log-χ; CSV columns stay ``s_*``).
+grid of \(\sigma_{\mathrm{within}}\), \(\sigma_{\mathrm{between}}\), and
+\(\sigma\). The ordinate is that standard deviation of \(\log\chi\) (natural
+log); rows are labeled by the logged metric. CSV columns stay ``s_*``. Color,
+line style and marker all encode the component; the row label names the metric.
 
-Medians are taken over the orthogonal design factors at each level.
+Medians are taken over the orthogonal design factors at each level. Levels are
+equally spaced (categorical), matching ``geomean_main_effects.py`` so the two
+grids read side by side.
 
 Usage::
 
@@ -32,7 +36,6 @@ from config import (  # noqa: E402
     apply_full_paper_style,
     figsize,
     figure_dir,
-    metric_color,
     metric_label,
     save_figure,
 )
@@ -49,15 +52,40 @@ FACTOR_XLABELS = {
     "aHV": r"$a_{hv}$",
 }
 
-# Bars stay s (̄s_W, ̄s_B). Former σ² terms display as σ (rms), not s.
+# Okabe-Ito blue / vermilion plus Tol wine: separable under protan, deutan and
+# tritan vision; line style and marker repeat the encoding for grayscale print.
+# σ_between is an open square so it stays distinct where it sits on σ.
 COMP_STYLES = {
-    "s_W_bar": {"ls": "-", "marker": "o", "label": r"$\overline{s}_W$"},
-    "s_mu": {"ls": ":", "marker": "s", "label": r"$\sigma_\mu$"},
-    "s_total": {"ls": "--", "marker": "D", "label": r"$\sigma_{\mathrm{total}}$"},
+    "s_W_bar": {
+        "color": "#0072B2",
+        "ls": "-",
+        "marker": "o",
+        "mfc": "#0072B2",
+        "label": r"$\sigma_{\mathrm{within}}$",
+    },
+    "s_mu": {
+        "color": "#D55E00",
+        "ls": ":",
+        "marker": "s",
+        "mfc": "white",
+        "label": r"$\sigma_{\mathrm{between}}$",
+    },
+    "s_total": {
+        "color": "#882255",
+        "ls": "--",
+        "marker": "D",
+        "mfc": "#882255",
+        "label": r"$\sigma$",
+    },
 }
 LINE_KW = {"markersize": 3.5, "lw": DATA_LINEWIDTH, "alpha": 0.95}
+MARKER_EDGE_WIDTH = 0.8
 
 GRID_ALPHA = 0.18
+# Subplot margins (figure fraction); the shared sigma label is centered on them.
+MARGINS = {"left": 0.124, "right": 0.992, "bottom": 0.078, "top": 0.955}
+# Headroom above the data (fraction of the row range) keeps panel letters clear.
+YPAD_LOW, YPAD_HIGH = 0.10, 0.30
 LEGEND_FRAME = {
     "frameon": True,
     "fancybox": False,
@@ -82,12 +110,20 @@ def _format_level(value: float) -> str:
 
 def plot_parallel_slopes(df: pd.DataFrame, out_dir: Path) -> None:
     nrows, ncols = len(METRICS), len(FACTORS)
-    fig, axes = plt.subplots(nrows, ncols, figsize=figsize(aspect=0.92), sharex="col", sharey="row")
-    fig.subplots_adjust(left=0.09, right=0.98, bottom=0.12, top=0.90, wspace=0.12, hspace=0.18)
+    fig, axes = plt.subplots(nrows, ncols, figsize=figsize(aspect=0.88), sharex="col", sharey="row")
+    fig.subplots_adjust(**MARGINS, wspace=0.07, hspace=0.10)
+    fig.text(
+        0.006,
+        (MARGINS["bottom"] + MARGINS["top"]) / 2,
+        r"$\sigma$",
+        rotation=90,
+        ha="left",
+        va="center",
+        fontsize=LABEL_FONTSIZE,
+    )
 
     for r, metric in enumerate(METRICS):
         sub = df[df["metric"] == metric]
-        color = metric_color(metric)
         row_vals: list[float] = []
         for c, factor in enumerate(FACTORS):
             ax = axes[r, c]
@@ -96,20 +132,22 @@ def plot_parallel_slopes(df: pd.DataFrame, out_dir: Path) -> None:
             for col, style in COMP_STYLES.items():
                 meds = grouped[col].to_numpy()
                 ax.plot(
-                    levels,
+                    range(len(levels)),
                     meds,
-                    color=color,
+                    color=style["color"],
                     ls=style["ls"],
                     marker=style["marker"],
+                    markerfacecolor=style["mfc"],
+                    markeredgecolor=style["color"],
+                    markeredgewidth=MARKER_EDGE_WIDTH,
                     zorder=5,
                     **LINE_KW,
                 )
                 row_vals.extend(meds[np.isfinite(meds)].tolist())
 
-            # Natural (linear) scale at true factor levels — not categorical.
-            span = float(levels[-1] - levels[0]) if len(levels) > 1 else max(float(levels[0]), 1.0)
-            ax.set_xlim(levels[0] - 0.12 * span, levels[-1] + 0.12 * span)
-            ax.set_xticks(levels)
+            # Equally spaced levels: a_hv = 1, 10, 50 is unreadable on a linear axis.
+            ax.set_xlim(-0.4, len(levels) - 0.6)
+            ax.set_xticks(range(len(levels)))
             ax.set_xticklabels([_format_level(v) for v in levels])
             ax.grid(True, which="major", axis="y", alpha=GRID_ALPHA, lw=0.6)
             ax.set_axisbelow(True)
@@ -126,11 +164,26 @@ def plot_parallel_slopes(df: pd.DataFrame, out_dir: Path) -> None:
 
         if row_vals:
             lo, hi = min(row_vals), max(row_vals)
-            pad = 0.12 * max(hi - lo, 1e-3)
-            axes[r, 0].set_ylim(max(0.0, lo - pad), hi + pad)  # sharey="row"
+            span = max(hi - lo, 1e-3)
+            # sharey="row"
+            axes[r, 0].set_ylim(max(0.0, lo - YPAD_LOW * span), hi + YPAD_HIGH * span)
+
+    # Tick labels differ in width per row; pin every row title to one x position.
+    fig.align_ylabels(axes[:, 0])
 
     handles = [
-        Line2D([0], [0], color="0.25", ls=s["ls"], marker=s["marker"], label=s["label"], **LINE_KW)
+        Line2D(
+            [0],
+            [0],
+            color=s["color"],
+            ls=s["ls"],
+            marker=s["marker"],
+            markerfacecolor=s["mfc"],
+            markeredgecolor=s["color"],
+            markeredgewidth=MARKER_EDGE_WIDTH,
+            label=s["label"],
+            **LINE_KW,
+        )
         for s in COMP_STYLES.values()
     ]
     fig.legend(
@@ -138,7 +191,7 @@ def plot_parallel_slopes(df: pd.DataFrame, out_dir: Path) -> None:
         loc="upper center",
         ncol=len(handles),
         fontsize=TICK_LABELSIZE,
-        bbox_to_anchor=(0.5, 0.995),
+        bbox_to_anchor=(0.5, 1.0),
         handlelength=4,
         **LEGEND_FRAME,
     )

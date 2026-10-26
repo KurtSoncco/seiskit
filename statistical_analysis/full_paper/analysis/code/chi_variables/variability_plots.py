@@ -3,12 +3,12 @@ r"""Variability figures from per-cell central_variability summaries.
 Reads ``cell_summary.csv`` (no HDF5 recompute) and writes Nature-styled PDFs
 under ``figure_dir("chi_variables", "variability")``:
 
-- ``decomposition/`` — stacked seed/node variance fractions (+ s_total boxes)
+- ``decomposition/`` — stacked seed/node variance fractions (+ σ boxes)
 - ``components_by_factor/`` — rms components vs design factors (freq / IM), one
-  figure per law of total variance (``*_seed``: s_W, σ_μ, σ_total; ``*_node``:
-  s_B, σ_ν, σ_total)
+  figure per law of total variance (``*_seed``: σ_within, σ_between, σ;
+  ``*_node``: σ_nodes, SD(μ_nodes), σ)
 - ``fractions_by_factor/`` — seed- and node-split fractions vs factors
-- ``factor_cross/`` — rH / CoV / aHV sweeps of s_total and seed fractions
+- ``factor_cross/`` — rH / CoV / aHV sweeps of σ and seed fractions
   at fixed (Height, Vs1)
 
 Usage::
@@ -87,25 +87,24 @@ LEGEND_FRAME = {
     "borderpad": 0.25,
 }
 
-# Component line styles (rms σ_ln)
-# Bars stay s (̄s_W, ̄s_B). Former σ² terms display as σ (rms), not s.
+# Component line styles (rms SD of log χ)
 COMP_STYLES = {
-    "s_W_bar": {"ls": "-", "marker": "o", "label": r"$\overline{s}_W$"},
-    "s_mu": {"ls": ":", "marker": "s", "label": r"$\sigma_\mu$"},
-    "s_B_bar": {"ls": "-", "marker": "^", "label": r"$\overline{s}_B$"},
-    "s_nu": {"ls": ":", "marker": "x", "label": r"$\sigma_\nu$"},
-    "s_total": {"ls": "--", "marker": "D", "label": r"$\sigma_{\mathrm{total}}$"},
+    "s_W_bar": {"ls": "-", "marker": "o", "label": r"$\sigma_{\mathrm{within}}$"},
+    "s_mu": {"ls": ":", "marker": "s", "label": r"$\sigma_{\mathrm{between}}$"},
+    "s_B_bar": {"ls": "-", "marker": "^", "label": r"$\sigma_{\mathrm{nodes}}$"},
+    "s_nu": {"ls": ":", "marker": "x", "label": r"$\mathrm{SD}(\mu_{\mathrm{nodes}})$"},
+    "s_total": {"ls": "--", "marker": "D", "label": r"$\sigma$"},
 }
 
-# Each law of total variance on its own figure: s_W and s_B are not an additive pair.
+# Each law of total variance on its own figure: the seed and node splits are not an additive pair.
 COMP_PARTITIONS = {
     "seed": (
         ("s_W_bar", "s_mu", "s_total"),
-        r"Seed split: $\sigma^2_{\mathrm{total}}=\overline{s^2_W}+\sigma^2_\mu$",
+        r"Seed split: $\sigma^2=\sigma^2_{\mathrm{within}}+\sigma^2_{\mathrm{between}}$",
     ),
     "node": (
         ("s_B_bar", "s_nu", "s_total"),
-        r"Node split: $\sigma^2_{\mathrm{total}}=\overline{s^2_B}+\sigma^2_\nu$",
+        r"Node split: $\sigma^2=\sigma^2_{\mathrm{nodes}}+\mathrm{Var}(\mu_{\mathrm{nodes}})$",
     ),
 }
 
@@ -117,10 +116,10 @@ FRAC_COLORS = {
     "frac_nu": "#CCBB44",
 }
 FRAC_LABELS = {
-    "frac_W_seed": r"$f_W$",
-    "frac_mu": r"$f_\mu$",
-    "frac_B_node": r"$f_B$",
-    "frac_nu": r"$f_\nu$",
+    "frac_W_seed": r"$f_{\mathrm{within}}$",
+    "frac_mu": r"$f_{\mathrm{between}}$",
+    "frac_B_node": r"$f_{\mathrm{nodes}}$",
+    "frac_nu": r"$f_{\mu_{\mathrm{nodes}}}$",
 }
 
 FAMILIES = (
@@ -265,7 +264,7 @@ def _plot_stacked_split(
     ax0.set_yticks(y_pos)
     ax0.set_yticklabels([metric_label(m) for m in METRICS], fontsize=LABEL_FONTSIZE)
     ax0.set_xlim(0.0, 1.18)
-    ax0.set_xlabel(r"Fraction of $\sigma^2_{\mathrm{total}}$", fontsize=LABEL_FONTSIZE)
+    ax0.set_xlabel(r"Fraction of $\sigma^2$", fontsize=LABEL_FONTSIZE)
     ax0.set_ylim(-0.6, len(METRICS) - 0.4)
     ax0.axvline(1.0, color="0.5", lw=0.5, ls=":")
     ax0.grid(True, axis="x", alpha=GRID_ALPHA, lw=0.6)
@@ -310,7 +309,7 @@ def _plot_stacked_split(
 
     ax1.set_xticks(y_pos)
     ax1.set_xticklabels([metric_label(m) for m in METRICS], fontsize=LABEL_FONTSIZE)
-    ax1.set_ylabel(r"$\sigma_{\mathrm{total}}$", fontsize=LABEL_FONTSIZE)
+    ax1.set_ylabel(r"$\sigma$", fontsize=LABEL_FONTSIZE)
     ax1.set_xlim(-0.6, len(METRICS) - 0.4)
     ax1.grid(True, axis="y", alpha=GRID_ALPHA, lw=0.6)
     ax1.set_axisbelow(True)
@@ -338,6 +337,7 @@ def plot_components_by_factor(df: pd.DataFrame) -> None:
                 aspect=aspect,
                 out_dir=out_dir,
                 y_share_row=True,
+                quantity_label=r"$\sigma$" if split == "seed" else None,
             )
 
 
@@ -352,6 +352,7 @@ def _plot_metric_factor_grid(
     out_dir: Path,
     y_share_row: bool,
     ylim: tuple[float, float] | None = None,
+    quantity_label: str | None = None,
 ) -> None:
     plot_cols = list(cols)
     nrows, ncols = len(metrics), len(FACTORS)
@@ -366,14 +367,25 @@ def _plot_metric_factor_grid(
     if nrows == 1:
         axes = np.asarray(axes).reshape(1, -1)
 
+    left = 0.115 if quantity_label else 0.09
     fig.subplots_adjust(
-        left=0.09,
+        left=left,
         right=0.98,
         bottom=0.12,
         top=0.85,
         wspace=0.12,
         hspace=0.18,
     )
+    if quantity_label:
+        fig.text(
+            0.012,
+            (0.12 + 0.85) / 2,
+            quantity_label,
+            rotation=90,
+            ha="left",
+            va="center",
+            fontsize=LABEL_FONTSIZE,
+        )
 
     panel_i = 0
     for r, metric in enumerate(metrics):
@@ -687,7 +699,7 @@ def _plot_s_total_cross(
         add_panel_label(ax, panel_i, alpha=0.75)
         panel_i += 1
         if c == 0:
-            ax.set_ylabel(r"$\sigma_{\mathrm{total}}$", fontsize=LABEL_FONTSIZE)
+            ax.set_ylabel(r"$\sigma$", fontsize=LABEL_FONTSIZE)
         else:
             ax.tick_params(labelleft=False)
 
@@ -807,7 +819,7 @@ def _plot_seed_frac_cross(
         add_panel_label(ax, panel_i, alpha=0.75)
         panel_i += 1
         if c == 0:
-            ax.set_ylabel(r"Fraction of $\sigma^2_{\mathrm{total}}$", fontsize=LABEL_FONTSIZE)
+            ax.set_ylabel(r"Fraction of $\sigma^2$", fontsize=LABEL_FONTSIZE)
         else:
             ax.tick_params(labelleft=False)
 

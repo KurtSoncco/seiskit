@@ -3,8 +3,8 @@ r"""Direct log-standard-deviation profiles for seed and node geomeans.
 Writes one Nature-width PDF for a selected (Height, Vs1) pair. Each panel
 contains grouped bars for every chi metric:
 
-* ``std_j(ln(G_seed,j / G_global))`` measures realization variability.
-* ``std_i(ln(G_node,i / G_global))`` measures spatial variability.
+* ``std_j(μ_seeds,j)`` = σ_between measures realization variability.
+* ``std_i(μ_nodes,i)`` measures spatial variability.
 
 The panel layout matches the other chi-variable figures: a 3x3 factor grid
 varying r_h, CoV, and a_hv. Outputs are written under
@@ -75,6 +75,8 @@ LEGEND_FRAME = {
 }
 
 DOC_WIDTH, FIG_HEIGHT = figsize(aspect=0.88)
+SEED_LABEL = r"$\sigma_{\mathrm{between}}$ (SD of $\mu_{\mathrm{seeds}}$)"
+NODE_LABEL = r"SD of $\mu_{\mathrm{nodes}}$"
 
 
 def load_ratios(path: Path = DATA_PATH) -> pd.DataFrame:
@@ -167,13 +169,13 @@ def _make_figure(*, height: float, vs1: float) -> tuple[plt.Figure, np.ndarray]:
                 facecolor="0.65",
                 edgecolor="0.2",
                 hatch=SEED_HATCH,
-                label=r"$\sigma_{\ln(G_{\mathrm{seed}}/G_{\mathrm{global}})}$",
+                label=SEED_LABEL,
             ),
             Patch(
                 facecolor="0.65",
                 edgecolor="0.2",
                 hatch=NODE_HATCH,
-                label=r"$\sigma_{\ln(G_{\mathrm{node}}/G_{\mathrm{global}})}$",
+                label=NODE_LABEL,
             ),
         ],
         loc="lower center",
@@ -237,7 +239,7 @@ def plot_log_std(df: pd.DataFrame, *, height: float, vs1: float, out_dir: Path) 
             hatch=SEED_HATCH,
             edgecolor="0.2",
             linewidth=0.55,
-            label=r"$\sigma_{\ln(G_{\mathrm{seed}}/G_{\mathrm{global}})}$",
+            label=SEED_LABEL,
         )
         ax.bar(
             tick_pos + NODE_OFFSET,
@@ -248,7 +250,7 @@ def plot_log_std(df: pd.DataFrame, *, height: float, vs1: float, out_dir: Path) 
             hatch=NODE_HATCH,
             edgecolor="0.2",
             linewidth=0.55,
-            label=r"$\sigma_{\ln(G_{\mathrm{node}}/G_{\mathrm{global}})}$",
+            label=NODE_LABEL,
         )
         ax.set_xlim(tick_pos[0] - 0.55, tick_pos[-1] + 0.55)
         ax.set_ylim(*Y_LIM)
@@ -261,7 +263,7 @@ def plot_log_std(df: pd.DataFrame, *, height: float, vs1: float, out_dir: Path) 
         else:
             ax.tick_params(labelbottom=False)
         if col == 0:
-            ax.set_ylabel(r"$\sigma_{\ln(G/G_{\mathrm{global}})}$", fontsize=LABEL_FONTSIZE)
+            ax.set_ylabel(r"SD of $\log\chi$ means", fontsize=LABEL_FONTSIZE)
             ax.tick_params(labelleft=True)
         else:
             ax.tick_params(labelleft=False)
@@ -279,9 +281,10 @@ def build_summary_md(written: Path, *, height: float, vs1: float) -> str:
             "",
             rf"One 3x3 factor-grid figure for $H={height:.0f}$ m and $V_{{s1}}={vs1:.0f}$ m/s.",
             "",
-            r"- Seed bars: \(\sigma_{\ln(G_{\mathrm{seed}}/G_{\mathrm{global}})}=\operatorname{std}_j[\ln(G_{\mathrm{seed},j}/G_{\mathrm{global}})]\)",
-            r"- Node bars: \(\sigma_{\ln(G_{\mathrm{node}}/G_{\mathrm{global}})}=\operatorname{std}_i[\ln(G_{\mathrm{node},i}/G_{\mathrm{global}})]\)",
-            r"- Since \(G_{\mathrm{global}}\) is constant within a cell, these equal the log-SD of the unnormalized geomeans.",
+            r"- Seed bars: \(\sigma_{\mathrm{between}}=\operatorname{std}_j[\mu_{\mathrm{seeds},j}]\)",
+            r"- Node bars: \(\mathrm{SD}(\mu_{\mathrm{nodes}})=\operatorname{std}_i[\mu_{\mathrm{nodes},i}]\)",
+            r"- \(\mu_{\mathrm{seeds},j}\) and \(\mu_{\mathrm{nodes},i}\) are means of \(\log\chi\) (natural log); "
+            r"their SDs equal the log-SD of the geometric means \(\exp(\mu_{\mathrm{seeds},j})\), \(\exp(\mu_{\mathrm{nodes},i})\).",
             r"- Standard deviations use the population convention (\(ddof=0\)) and ignore invalid/non-positive values.",
             r"- Shared linear y-axis: \([0.0, 0.4]\)",
             "",

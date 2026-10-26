@@ -3,8 +3,11 @@
 Reads ``cell_summary.csv`` from ``figure_dir("chi_variables", "central_variability")``
 when present; otherwise computes a minimal fraction table from ``join_master.h5``.
 
-Annotates \\(R^2_{\\mathrm{ceiling}}\\) from
-``figure_dir("chi_ols", "r2_ceiling")/reliability_ceiling.csv`` when available.
+Main figures carry the one decomposition
+\\(\\sigma^2=\\sigma^2_{\\mathrm{within}}+\\sigma^2_{\\mathrm{between}}\\); the node split
+(\\(f_{\\mathrm{nodes}}\\), \\(f_{\\mu_{\\mathrm{nodes}}}\\)) goes to ``appendix/``.
+Annotates the single-value \\(R^2_{\\mathrm{ceiling}}\\) on the held-out seeds from
+``figure_dir("chi_ols", "ceiling_heldout")/ceiling_heldout.csv`` when available.
 
 Writes Nature PDFs + ``summary.md`` under
 ``figure_dir("chi_variables", "variance_heatmaps")``.
@@ -26,7 +29,6 @@ sys.path.insert(0, str(_FULL))
 sys.path.insert(0, str(_CODE))
 
 from _shared import (  # noqa: E402
-    CHI_OLS_CEILING,
     FACTORS,
     METRICS,
     N_CELLS,
@@ -51,17 +53,24 @@ COV_LEVELS = [0.1, 0.2, 0.3]
 RH_LEVELS = [10.0, 30.0, 50.0]
 CENTER_AHV = 10.0
 
+# Main text: one decomposition, σ² = σ²_within + σ²_between (f_within + f_between = 1).
 FRAC_SPECS = (
-    ("frac_W_seed", r"$f_{W\mid\mathrm{seed}}$"),
-    ("frac_mu", r"$f_\mu$"),
-    ("frac_B_node", r"$f_{B\mid\mathrm{node}}$"),
-    ("frac_nu", r"$f_\nu$"),
+    ("frac_W_seed", r"$f_{\mathrm{within}}$"),
+    ("frac_mu", r"$f_{\mathrm{between}}$"),
+)
+# Appendix: node split; for a stationary field the node-wise SD restates σ² and f_μnodes ≈ 0.
+APPENDIX_FRAC_SPECS = (
+    ("frac_B_node", r"$f_{\mathrm{nodes}}$"),
+    ("frac_nu", r"$f_{\mu_{\mathrm{nodes}}}$"),
 )
 
 CELL_SUMMARY = figure_dir("chi_variables", "central_variability") / "cell_summary.csv"
+CEILING_HELDOUT = figure_dir("chi_ols", "ceiling_heldout") / "ceiling_heldout.csv"
 
 
-def _out() -> Path:
+def _out(appendix: bool = False) -> Path:
+    if appendix:
+        return figure_dir("chi_variables", "variance_heatmaps", "appendix")
     return figure_dir("chi_variables", "variance_heatmaps")
 
 
@@ -119,16 +128,12 @@ def load_cell_summary() -> tuple[pd.DataFrame, str]:
 
 
 def load_ceilings() -> dict[str, float]:
-    path = CHI_OLS_CEILING
-    if not path.is_file():
-        # Fallback relative to figure_dir
-        alt = figure_dir("chi_ols", "r2_ceiling") / "reliability_ceiling.csv"
-        path = alt if alt.is_file() else path
-    if not path.is_file():
+    """Single-Y ceiling (noise s̄_W² + σ_μ²) on the held-out seeds."""
+    if not CEILING_HELDOUT.is_file():
         return {}
-    c = pd.read_csv(path)
-    full = c[c["scope"] == "full"] if "scope" in c.columns else c
-    return {str(r["metric"]): float(r["reliability_ceiling"]) for _, r in full.iterrows()}
+    c = pd.read_csv(CEILING_HELDOUT)
+    c = c[c["claim"] == "single_Y"]
+    return {str(r["metric"]): float(r["ceiling"]) for _, r in c.iterrows()}
 
 
 def _matrix(
@@ -165,9 +170,10 @@ def plot_frac_heatmaps(
     frac_col: str,
     frac_label: str,
     stem: str,
+    appendix: bool = False,
 ) -> None:
     """One figure per metric: 3×3 Height×Vs1 panels of CoV×rH heatmaps."""
-    out = _out()
+    out = _out(appendix)
     cmap = plt.get_cmap("viridis")
     for metric in METRICS:
         fig, axes = plt.subplots(
@@ -218,8 +224,8 @@ def plot_frac_heatmaps(
                         v = mat[i, j]
                         if not np.isfinite(v):
                             continue
-                        # Contrast text
-                        tcolor = "white" if (v - vmin) / max(vmax - vmin, 1e-9) > 0.55 else "0.1"
+                        # viridis is dark at the low end
+                        tcolor = "white" if (v - vmin) / max(vmax - vmin, 1e-9) < 0.55 else "0.1"
                         ax.text(
                             j,
                             i,
@@ -256,7 +262,7 @@ def plot_frac_heatmaps(
 
         ceil = ceilings.get(metric)
         ceil_txt = (
-            rf"$R^2_{{\mathrm{{ceiling}}}}={ceil:.3f}$ (full array)"
+            rf"$R^2_{{\mathrm{{ceiling}}}}={ceil:.3f}$ (single $\log\chi_{{ij}}$, held-out seeds)"
             if ceil is not None and np.isfinite(ceil)
             else r"$R^2_{\mathrm{ceiling}}$ unavailable"
         )
@@ -286,9 +292,7 @@ def plot_seed_split_pair(df: pd.DataFrame, ceilings: dict[str, float]) -> None:
     cmap = plt.get_cmap("viridis")
     panel_i = 0
     last_im = None
-    for r, (frac_col, frac_label) in enumerate(
-        (("frac_W_seed", r"$f_{W\mid\mathrm{seed}}$"), ("frac_mu", r"$f_\mu$"))
-    ):
+    for r, (frac_col, frac_label) in enumerate(FRAC_SPECS):
         mats = [
             _matrix(df, metric=m, height=h_c, vs1=vs_c, ahv=CENTER_AHV, col=frac_col)
             for m in METRICS
@@ -314,7 +318,7 @@ def plot_seed_split_pair(df: pd.DataFrame, ceilings: dict[str, float]) -> None:
                     v = mat[i, j]
                     if not np.isfinite(v):
                         continue
-                    tcolor = "white" if (v - vmin) / max(vmax - vmin, 1e-9) > 0.55 else "0.1"
+                    tcolor = "white" if (v - vmin) / max(vmax - vmin, 1e-9) < 0.55 else "0.1"
                     ax.text(
                         j,
                         i,
@@ -351,7 +355,7 @@ def plot_seed_split_pair(df: pd.DataFrame, ceilings: dict[str, float]) -> None:
         if m in ceilings and np.isfinite(ceilings[m])
     ]
     ceil_line = (
-        r"$R^2_{\mathrm{ceiling}}$ (full): " + "; ".join(ceil_bits)
+        r"$R^2_{\mathrm{ceiling}}$ (single $\log\chi_{ij}$): " + "; ".join(ceil_bits)
         if ceil_bits
         else r"$R^2_{\mathrm{ceiling}}$ unavailable"
     )
@@ -373,9 +377,16 @@ def build_summary_md(
     lines = [
         "# Variance-fraction heatmaps",
         "",
-        "Small-multiple heatmaps of law-of-total-variance fractions "
-        r"(\(f_{W\mid\mathrm{seed}}\), \(f_\mu\), …) across CoV × \(r_h\) "
-        rf"at fixed \(a_{{hv}}={CENTER_AHV:g}\).",
+        "Small-multiple heatmaps of the main-text decomposition "
+        r"\(\sigma^2=\sigma^2_{\mathrm{within}}+\sigma^2_{\mathrm{between}}\) "
+        r"(\(f_{\mathrm{within}}+f_{\mathrm{between}}=1\)) across CoV × \(r_h\) "
+        rf"at fixed \(a_{{hv}}={CENTER_AHV:g}\). The node split "
+        r"(\(f_{\mathrm{nodes}}\), \(f_{\mu_{\mathrm{nodes}}}\)) is in `appendix/`.",
+        "",
+        r"Both fractions belong to a 200 m footprint (\(N_{\mathrm{nodes}}=101\) nodes at 2 m): "
+        r"\(\sigma^2_{\mathrm{between}}\) shrinks as the footprint grows. Per-cell "
+        r"\(\sigma\) and \(n_{\mathrm{eff}}\) are in "
+        "`chi_ngboost/variance_reconcile/footprint_by_cell.csv`.",
         "",
         f"- Source: `{source}`",
         f"- Cells in table: **{df.groupby(list(FACTORS)).ngroup().nunique() if set(FACTORS).issubset(df.columns) else '—'}** "
@@ -387,7 +398,7 @@ def build_summary_md(
     if ceilings:
         lines.extend(
             [
-                "From `reliability_ceiling.csv` (scope=full):",
+                "From `chi_ols/ceiling_heldout/ceiling_heldout.csv` (claim = single_Y):",
                 "",
                 "| Metric | \\(R^2_{\\mathrm{ceiling}}\\) |",
                 "| --- | ---: |",
@@ -398,14 +409,14 @@ def build_summary_md(
                 lines.append(f"| {m} | {ceilings[m]:.4f} |")
         lines.append("")
         lines.append(
-            "Ceiling is the population-information bound on design-only "
-            r"prediction of a single \(Y\) draw; within-cell noise "
-            r"(\(\approx f_{W\mid\mathrm{seed}}+f_\mu\) structure) is irreducible."
+            r"Ceiling of a θ-only prediction of a single \(\log\chi_{ij}\) on the held-out seeds; "
+            r"its noise is \(\sigma^2_{\mathrm{within}}+\sigma^2_{\mathrm{between}}\). The seed-mean "
+            r"model has noise \(\sigma^2_{\mathrm{between}}\) alone (claim = seed_mean)."
         )
     else:
         lines.append(
-            "`reliability_ceiling.csv` not found; heatmaps omit numeric "
-            r"\(R^2_{\mathrm{ceiling}}\) annotations. Run `chi_ols/r2_ceiling.py`."
+            "`ceiling_heldout.csv` not found; heatmaps omit numeric "
+            r"\(R^2_{\mathrm{ceiling}}\) annotations. Run `chi_ols/ceiling_heldout.py`."
         )
 
     # Center-cell snapshot
@@ -414,7 +425,7 @@ def build_summary_md(
             "",
             rf"## Center slice (\(H=50\), \(V_{{s1}}=230\), \(a_{{hv}}={CENTER_AHV:g}\))",
             "",
-            "| Metric | med \\(f_W\\) | med \\(f_\\mu\\) |",
+            "| Metric | med \\(f_{\\mathrm{within}}\\) | med \\(f_{\\mathrm{between}}\\) |",
             "| --- | ---: | ---: |",
         ]
     )
@@ -442,7 +453,7 @@ def build_summary_md(
             "| --- | --- |",
             "| `heatmap_frac_W_seed_<metric>.pdf` | CoV×rH over Height×Vs1 |",
             "| `heatmap_frac_mu_<metric>.pdf` | Same for \\(f_\\mu\\) |",
-            "| `heatmap_frac_B_node_<metric>.pdf` / `frac_nu_*` | Node-split |",
+            "| `appendix/heatmap_frac_B_node_<metric>.pdf` / `frac_nu_*` | Node split (appendix) |",
             "| `frac_seed_split_center_HV.pdf` | Compact center H/Vs1 panel |",
             "",
         ]
@@ -472,6 +483,15 @@ def main() -> None:
             frac_col=frac_col,
             frac_label=frac_label,
             stem=f"heatmap_{frac_col}",
+        )
+    for frac_col, frac_label in APPENDIX_FRAC_SPECS:
+        plot_frac_heatmaps(
+            df,
+            ceilings,
+            frac_col=frac_col,
+            frac_label=frac_label,
+            stem=f"heatmap_{frac_col}",
+            appendix=True,
         )
     plot_seed_split_pair(df, ceilings)
 

@@ -263,16 +263,17 @@ def build_summary_md(cell_df: pd.DataFrame) -> str:
         "|------|-----:|----------|",
         "| `cell_summary.csv` | one per cell × metric "
         f"({N_CELLS} × {len(METRICS)} = {N_CELLS * len(METRICS)}) | "
-        "Design factors, overall geomean $G$, log-mean, linear mean/median, "
-        "rms components $s_W$, $s_\\mu$, $s_B$, $s_\\nu$, $s_{\\mathrm{total}}$, "
+        "Design factors, overall geomean $\\exp(\\mu)$, log-mean $\\mu$, linear mean/median, "
+        "rms components $\\sigma_{\\mathrm{within}}$, $\\sigma_{\\mathrm{between}}$, "
+        "$\\sigma_{\\mathrm{nodes}}$, $\\mathrm{SD}(\\mu_{\\mathrm{nodes}})$, $\\sigma$, "
         "fractions, naive-sum diagnostic, interaction residual, "
         "P10–P90 of seed/node geomeans, `decomp_ok` |",
         "| `within_per_seed.csv` | one per cell × metric × seed | "
-        "Per-seed log-mean $\\mu_j$, geomean $G^{\\mathrm{seed}}_j = e^{\\mu_j}$, "
-        "within-seed variance $s^{2}_{W,j}$ and $s_{W,j}$ |",
+        "Per-seed log-mean $\\mu_{\\mathrm{seeds},j}$, geomean $\\exp(\\mu_{\\mathrm{seeds},j})$, "
+        "within-seed variance $\\sigma^{2}_{\\mathrm{within},j}$ and SD $\\sigma_{\\mathrm{within},j}$ |",
         "| `between_per_node.csv` | one per cell × metric × node | "
-        "Per-node log-mean $\\nu_i$, geomean $G^{\\mathrm{node}}_i = e^{\\nu_i}$, "
-        "across-seed variance $s^{2}_{B,i}$ and $s_{B,i}$ |",
+        "Per-node log-mean $\\mu_{\\mathrm{nodes},i}$, geomean $\\exp(\\mu_{\\mathrm{nodes},i})$, "
+        "across-seed variance $\\sigma^{2}_{\\mathrm{nodes},i}$ and SD $\\sigma_{\\mathrm{nodes},i}$ |",
         "| `summary.md` | this file | Equations, CSV guide, "
         "median summaries and conclusions across cells |",
         "",
@@ -281,148 +282,130 @@ def build_summary_md(cell_df: pd.DataFrame) -> str:
         "Canonical symbols: "
         "`statistical_analysis/full_paper/analysis/NOTATION.md`. "
         "Fix one design cell and one metric $\\chi$. Index **nodes** by "
-        "$i = 1,\\ldots,N_x$ ($N_x = 101$) and **seeds** by "
-        "$j = 1,\\ldots,N_s$ ($N_s = 100$). Work on the log scale",
+        "$i = 1,\\ldots,N_{\\mathrm{nodes}}$ ($N_{\\mathrm{nodes}} = 101$) and **seeds** by "
+        "$j = 1,\\ldots,N_{\\mathrm{seeds}}$ ($N_{\\mathrm{seeds}} = 100$). Every statistic "
+        "is computed on $\\log\\chi_{ij}$, where $\\log$ is the natural log.",
         "",
-        r"$$",
-        r"Y_{ij} = \ln \chi_{ij}.",
-        r"$$",
-        "",
-        "All sums below are over finite $Y_{ij}$ only. Population (ddof = 0) "
-        "means and variances divide by the count of terms (not $N_x-1$).",
+        "All sums below are over finite $\\log\\chi_{ij}$ only. Population (ddof = 0) "
+        "means and variances divide by the count of terms (not $N-1$).",
         "",
         "### Central tendency",
         "",
         "**Seed log-mean** (average across nodes at fixed seed) and **seed geomean**:",
         "",
         r"$$",
-        r"\mu_j = \frac{1}{N_x}\sum_{i=1}^{N_x} Y_{ij},"
+        r"\mu_{\mathrm{seeds},j} = \frac{1}{N_{\mathrm{nodes}}}\sum_{i=1}^{N_{\mathrm{nodes}}} \log\chi_{ij},"
         r"\qquad "
-        r"G^{\mathrm{seed}}_j = e^{\mu_j}.",
+        r"\exp(\mu_{\mathrm{seeds},j}).",
         r"$$",
         "",
         "**Node log-mean** (average across seeds at fixed node) and **node geomean**:",
         "",
         r"$$",
-        r"\nu_i = \frac{1}{N_s}\sum_{j=1}^{N_s} Y_{ij},"
+        r"\mu_{\mathrm{nodes},i} = \frac{1}{N_{\mathrm{seeds}}}\sum_{j=1}^{N_{\mathrm{seeds}}} \log\chi_{ij},"
         r"\qquad "
-        r"G^{\mathrm{node}}_i = e^{\nu_i}.",
+        r"\exp(\mu_{\mathrm{nodes},i}).",
         r"$$",
         "",
-        "**Overall log-mean** and **overall geomean** (CSV: `ln_chi_bar`, `chi_geom`):",
+        "**Grand log-mean** and **overall geomean** (CSV: `ln_chi_bar`, `chi_geom`):",
         "",
         r"$$",
-        r"\bar{Y} = \frac{1}{N_x N_s}\sum_{i=1}^{N_x}\sum_{j=1}^{N_s} Y_{ij},"
+        r"\mu = \frac{1}{N_{\mathrm{nodes}} N_{\mathrm{seeds}}}"
+        r"\sum_{i=1}^{N_{\mathrm{nodes}}}\sum_{j=1}^{N_{\mathrm{seeds}}} \log\chi_{ij},"
         r"\qquad "
-        r"G = e^{\bar{Y}}.",
+        r"\exp(\mu).",
         r"$$",
         "",
-        "On a complete balanced grid,",
-        "",
-        r"$$",
-        r"G ="
-        r"\Bigl(\prod_{j=1}^{N_s} G^{\mathrm{seed}}_j\Bigr)^{1/N_s} ="
-        r"\Bigl(\prod_{i=1}^{N_x} G^{\mathrm{node}}_i\Bigr)^{1/N_x}.",
-        r"$$",
+        "On a complete balanced grid $\\mu$ is also the mean of the "
+        "$\\mu_{\\mathrm{seeds},j}$ and the mean of the $\\mu_{\\mathrm{nodes},i}$.",
         "",
         "Also reported in `cell_summary.csv`:",
         "",
         r"- Arithmetic mean: $\overline{\chi} = \mathrm{mean}_{ij}(\chi_{ij})$ (`chi_mean`)",
         r"- Median: $\mathrm{median}_{ij}(\chi_{ij})$ (`chi_median`)",
-        r"- Percentiles of seed/node geomeans: "
-        r"$G^{\mathrm{seed}}_{P10}, G^{\mathrm{seed}}_{P90}$, "
-        r"$G^{\mathrm{node}}_{P10}, G^{\mathrm{node}}_{P90}$",
+        r"- P10 and P90 of the seed geomeans $\exp(\mu_{\mathrm{seeds},j})$ "
+        r"and node geomeans $\exp(\mu_{\mathrm{nodes},i})$",
         "",
         "### Within-seed and across-seed conditional variances",
         "",
         "**Within-seed** variance (node scatter at fixed seed $j$):",
         "",
         r"$$",
-        r"s^{2}_{W,j} ="
-        r"\frac{1}{N_x}\sum_{i=1}^{N_x} (Y_{ij} - \mu_j)^2.",
+        r"\sigma^{2}_{\mathrm{within},j} ="
+        r"\frac{1}{N_{\mathrm{nodes}}}\sum_{i=1}^{N_{\mathrm{nodes}}} (\log\chi_{ij} - \mu_{\mathrm{seeds},j})^2.",
         r"$$",
         "",
-        "Design-level summary (average over seeds; CSV rms form "
-        "`s_W_bar` $= \\sqrt{\\overline{s^{2}_W}}$):",
+        "Pooled over seeds (CSV rms form `s_W_bar` $= \\sigma_{\\mathrm{within}}$):",
         "",
         r"$$",
-        r"\overline{s^{2}_W} ="
-        r"\frac{1}{N_s}\sum_{j=1}^{N_s} s^{2}_{W,j}.",
+        r"\sigma^{2}_{\mathrm{within}} ="
+        r"\frac{1}{N_{\mathrm{seeds}}}\sum_{j=1}^{N_{\mathrm{seeds}}} \sigma^{2}_{\mathrm{within},j}.",
         r"$$",
         "",
-        "**Across-seed** variance at fixed node $i$ (seed-to-seed scatter at one depth):",
+        "**Across-seed** variance at fixed node $i$ (appendix node split):",
         "",
         r"$$",
-        r"s^{2}_{B,i} ="
-        r"\frac{1}{N_s}\sum_{j=1}^{N_s} (Y_{ij} - \nu_i)^2.",
-        r"$$",
-        "",
-        "Design-level summary (average over nodes; CSV `s_B_bar`):",
-        "",
-        r"$$",
-        r"\overline{s^{2}_B} ="
-        r"\frac{1}{N_x}\sum_{i=1}^{N_x} s^{2}_{B,i}.",
+        r"\sigma^{2}_{\mathrm{nodes},i} ="
+        r"\frac{1}{N_{\mathrm{seeds}}}\sum_{j=1}^{N_{\mathrm{seeds}}} (\log\chi_{ij} - \mu_{\mathrm{nodes},i})^2,"
+        r"\qquad "
+        r"\sigma^{2}_{\mathrm{nodes}} ="
+        r"\frac{1}{N_{\mathrm{nodes}}}\sum_{i=1}^{N_{\mathrm{nodes}}} \sigma^{2}_{\mathrm{nodes},i}"
+        r"\quad(\texttt{s\_B\_bar}).",
         r"$$",
         "",
         "### Law of total variance (primary splits)",
         "",
-        "**Direct total variance** of all log entries "
-        "(CSV `s_total` $= \\sqrt{\\sigma^{2}_{\\mathrm{total}}}$):",
+        "**Total variance** of all log entries (CSV `s_total` $= \\sigma$):",
         "",
         r"$$",
-        r"\sigma^{2}_{\mathrm{total}} ="
-        r"\frac{1}{N_x N_s}"
-        r"\sum_{i=1}^{N_x}\sum_{j=1}^{N_s} (Y_{ij} - \bar{Y})^2.",
+        r"\sigma^{2} ="
+        r"\frac{1}{N_{\mathrm{nodes}} N_{\mathrm{seeds}}}"
+        r"\sum_{i=1}^{N_{\mathrm{nodes}}}\sum_{j=1}^{N_{\mathrm{seeds}}} (\log\chi_{ij} - \mu)^2.",
         r"$$",
         "",
-        "**Variance of seed means** (CSV `s_mu` $= \\sqrt{\\sigma^{2}_{\\mu}}$):",
+        "**Between-seed variance**, the variance of the seed means "
+        "(CSV `s_mu` $= \\sigma_{\\mathrm{between}}$):",
         "",
         r"$$",
-        r"\sigma^{2}_{\mu} ="
-        r"\frac{1}{N_s}\sum_{j=1}^{N_s} (\mu_j - \bar{Y})^2.",
+        r"\sigma^{2}_{\mathrm{between}} ="
+        r"\frac{1}{N_{\mathrm{seeds}}}\sum_{j=1}^{N_{\mathrm{seeds}}} (\mu_{\mathrm{seeds},j} - \mu)^2.",
         r"$$",
         "",
-        "**Variance of node means** (CSV `s_nu` $= \\sqrt{\\sigma^{2}_{\\nu}}$):",
+        "**Variance of node means** (CSV `s_nu`; appendix node split):",
         "",
         r"$$",
-        r"\sigma^{2}_{\nu} ="
-        r"\frac{1}{N_x}\sum_{i=1}^{N_x} (\nu_i - \bar{Y})^2.",
+        r"\mathrm{Var}(\mu_{\mathrm{nodes}}) ="
+        r"\frac{1}{N_{\mathrm{nodes}}}\sum_{i=1}^{N_{\mathrm{nodes}}} (\mu_{\mathrm{nodes},i} - \mu)^2.",
         r"$$",
         "",
-        "**Seed-conditioned decomposition** (within a realization vs across realizations):",
+        "**Seed split** (within a realization vs across realizations):",
         "",
         r"$$",
-        r"\sigma^{2}_{\mathrm{total}}"
-        r"= \overline{s^{2}_W} + \sigma^{2}_{\mu}.",
+        r"\sigma^{2} = \sigma^{2}_{\mathrm{within}} + \sigma^{2}_{\mathrm{between}}.",
         r"$$",
         "",
-        "**Node-conditioned decomposition** (seed noise at a depth vs depth-to-depth structure):",
+        "**Node split** (appendix):",
         "",
         r"$$",
-        r"\sigma^{2}_{\mathrm{total}}"
-        r"= \overline{s^{2}_B} + \sigma^{2}_{\nu}.",
+        r"\sigma^{2} = \sigma^{2}_{\mathrm{nodes}} + \mathrm{Var}(\mu_{\mathrm{nodes}}).",
         r"$$",
         "",
-        "Both identities hold (up to floating point) on a complete grid; "
-        "`decomp_ok` is `True` when both reconstructions match "
-        r"$\sigma^{2}_{\mathrm{total}}$.",
+        "Both identities hold exactly on a complete grid (every seed has the same number "
+        "of nodes and every variance uses the $1/N$ normalization); `decomp_ok` is `True` "
+        r"when both reconstructions match $\sigma^{2}$.",
         "",
         "### Fractions",
         "",
         r"$$",
-        r"f_{W\mid\mathrm{seed}} ="
-        r"\frac{\overline{s^{2}_W}}{\sigma^{2}_{\mathrm{total}}},"
+        r"f_{\mathrm{within}} = \frac{\sigma^{2}_{\mathrm{within}}}{\sigma^{2}},"
         r"\qquad "
-        r"f_{\mu} ="
-        r"\frac{\sigma^{2}_{\mu}}{\sigma^{2}_{\mathrm{total}}},",
+        r"f_{\mathrm{between}} = \frac{\sigma^{2}_{\mathrm{between}}}{\sigma^{2}},",
         r"$$",
         "",
         r"$$",
-        r"f_{B\mid\mathrm{node}} ="
-        r"\frac{\overline{s^{2}_B}}{\sigma^{2}_{\mathrm{total}}},"
+        r"f_{\mathrm{nodes}} = \frac{\sigma^{2}_{\mathrm{nodes}}}{\sigma^{2}},"
         r"\qquad "
-        r"f_{\nu} ="
-        r"\frac{\sigma^{2}_{\nu}}{\sigma^{2}_{\mathrm{total}}}.",
+        r"f_{\mu_{\mathrm{nodes}}} = \frac{\mathrm{Var}(\mu_{\mathrm{nodes}})}{\sigma^{2}}.",
         r"$$",
         "",
         "CSV columns: `frac_W_seed`, `frac_mu`, `frac_B_node`, `frac_nu`. "
@@ -431,18 +414,13 @@ def build_summary_md(cell_df: pd.DataFrame) -> str:
         "### Naive sum (diagnostic only)",
         "",
         "Averaging the two conditional variances and adding them does "
-        "**not** recover $\\sigma^{2}_{\\mathrm{total}}$ in general:",
+        "**not** recover $\\sigma^{2}$ in general:",
         "",
         r"$$",
-        r"s^{2}_{T,\mathrm{naive}}"
-        r"= \overline{s^{2}_W} + \overline{s^{2}_B},"
+        r"\sigma^{2}_{\mathrm{naive}}"
+        r"= \sigma^{2}_{\mathrm{within}} + \sigma^{2}_{\mathrm{nodes}},"
         r"\qquad "
-        r"s_{T,\mathrm{naive}} = \sqrt{s^{2}_{T,\mathrm{naive}}}.",
-        r"$$",
-        "",
-        r"$$",
-        r"s_{T,\mathrm{gap}}"
-        r"= s_{T,\mathrm{naive}} - s_{\mathrm{total}}.",
+        r"\sigma_{\mathrm{gap}} = \sigma_{\mathrm{naive}} - \sigma.",
         r"$$",
         "",
         "CSV: `s_T_naive`, `s_T_gap`. Prefer the law-of-total-variance "
@@ -453,29 +431,29 @@ def build_summary_md(cell_df: pd.DataFrame) -> str:
         "Additive two-way fit residual",
         "",
         r"$$",
-        r"R_{ij} = Y_{ij} - \mu_j - \nu_i + \bar{Y},",
+        r"R_{ij} = \log\chi_{ij} - \mu_{\mathrm{seeds},j} - \mu_{\mathrm{nodes},i} + \mu,",
         r"$$",
         "",
         r"with $\sigma^{2}_{R} = \mathrm{Var}_{ij}(R_{ij})$ "
-        r"(CSV `s_interaction` $= \sqrt{\sigma^{2}_{R}}$, "
-        r"`frac_interaction` $= \sigma^{2}_{R}/\sigma^{2}_{\mathrm{total}}$). "
+        r"(CSV `s_interaction` $= \sigma_{R}$, "
+        r"`frac_interaction` $= \sigma^{2}_{R}/\sigma^{2}$). "
         "Large $f_R$ flags seed×node structure beyond additive main effects.",
         "",
         "### Dominance ratios",
         "",
         r"$$",
-        r"\frac{\overline{s^{2}_W}}{\sigma^{2}_{\mu}}"
+        r"\frac{\sigma^{2}_{\mathrm{within}}}{\sigma^{2}_{\mathrm{between}}}"
         r"\quad(\texttt{ratio\_W\_over\_mu}),"
         r"\qquad "
-        r"\frac{\overline{s^{2}_B}}{\sigma^{2}_{\nu}}"
+        r"\frac{\sigma^{2}_{\mathrm{nodes}}}{\mathrm{Var}(\mu_{\mathrm{nodes}})}"
         r"\quad(\texttt{ratio\_B\_over\_nu}).",
         r"$$",
         "",
         "## Per-metric medians across cells",
         "",
-        "| Metric | median $G$ | median $s_{\\mathrm{total}}$ | "
-        "median $f_\\mu$ | median $f_W$ | "
-        "median $f_\\nu$ | median $f_B$ | decomp_ok |",
+        "| Metric | median $\\exp(\\mu)$ | median $\\sigma$ | "
+        "median $f_{\\mathrm{between}}$ | median $f_{\\mathrm{within}}$ | "
+        "median $f_{\\mu_{\\mathrm{nodes}}}$ | median $f_{\\mathrm{nodes}}$ | decomp_ok |",
         "|--------|---------:|---------------:|--------------:|--------------:|"
         "--------------:|--------------:|----------:|",
     ]
@@ -511,26 +489,33 @@ def build_summary_md(cell_df: pd.DataFrame) -> str:
             if f_mu >= f_W:
                 seed_dom = (
                     f"seed-to-seed shifts of the depth-averaged level "
-                    f"($f_\\mu={f_mu:.2f} \\ge f_W={f_W:.2f}$)"
+                    f"($f_{{\\mathrm{{between}}}}={f_mu:.2f} \\ge f_{{\\mathrm{{within}}}}={f_W:.2f}$)"
                 )
             else:
-                seed_dom = f"within-seed depth scatter ($f_W={f_W:.2f} > f_\\mu={f_mu:.2f}$)"
+                seed_dom = (
+                    f"within-seed depth scatter "
+                    f"($f_{{\\mathrm{{within}}}}={f_W:.2f} > f_{{\\mathrm{{between}}}}={f_mu:.2f}$)"
+                )
         else:
             seed_dom = "seed split fractions unavailable"
 
         if np.isfinite(f_nu) and np.isfinite(f_B):
             if f_B >= f_nu:
-                node_dom = f"seed noise at fixed depth ($f_B={f_B:.2f} \\ge f_\\nu={f_nu:.2f}$)"
+                node_dom = (
+                    f"seed noise at fixed depth "
+                    f"($f_{{\\mathrm{{nodes}}}}={f_B:.2f} \\ge f_{{\\mu_{{\\mathrm{{nodes}}}}}}={f_nu:.2f}$)"
+                )
             else:
                 node_dom = (
-                    f"systematic node-to-node structure ($f_\\nu={f_nu:.2f} > f_B={f_B:.2f}$)"
+                    f"systematic node-to-node structure "
+                    f"($f_{{\\mu_{{\\mathrm{{nodes}}}}}}={f_nu:.2f} > f_{{\\mathrm{{nodes}}}}={f_B:.2f}$)"
                 )
         else:
             node_dom = "node split fractions unavailable"
 
         conclusions.append(
-            f"- **`{metric}`**: median geomean $G \\approx {G:.4g}$, "
-            f"median $\\sigma_{{\\ln}} \\approx {sT:.4g}$. "
+            f"- **`{metric}`**: median geomean $\\exp(\\mu) \\approx {G:.4g}$, "
+            f"median $\\sigma \\approx {sT:.4g}$. "
             f"Seed-conditioned variability is dominated by {seed_dom}. "
             f"Node-conditioned variability is dominated by {node_dom}."
         )

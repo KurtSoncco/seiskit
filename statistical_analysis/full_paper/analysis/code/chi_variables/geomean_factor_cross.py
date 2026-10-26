@@ -9,7 +9,7 @@ figures under ``figure_dir("chi_variables", "geomean_factor_cross")``:
 Columns sweep \(r_h\), CoV, and \(a_{hv}\) with the other two factors held at
 the center cell (30 m, 0.2, 10). Factor levels use **numeric** x positions
 (log-x for \(a_{hv}\)). Each cell: boxplots of the geomean cloud + connected
-overall geomean \(G\).
+overall geomean \(\exp(\mu)\).
 
 Unlike ``factor_violins.py`` (raw χ, marginal over other factors), these
 figures show geomean summaries conditional on the center cell.
@@ -276,9 +276,9 @@ def plot_geomean_factor_cross(
     df_hv = df[(df["Height"] == h) & (df["Vs1"] == vs1)]
     geomean_fn = seed_geomeans if kind == "seed" else node_geomeans
     if kind == "seed":
-        box_label = r"$G^{\mathrm{seed}}_j$ (P10–P90)"
+        box_label = r"$\exp(\mu_{\mathrm{seeds},j})$ (P10–P90)"
     else:
-        box_label = r"$G^{\mathrm{node}}_i$ (P10–P90)"
+        box_label = r"$\exp(\mu_{\mathrm{nodes},i})$ (P10–P90)"
     legend_handles = [
         Patch(facecolor="0.55", edgecolor="0.35", alpha=0.35, label=box_label),
         Line2D(
@@ -289,7 +289,7 @@ def plot_geomean_factor_cross(
             ls="-",
             lw=DATA_LINEWIDTH,
             markersize=4,
-            label=r"Overall $G$",
+            label=r"Overall $\exp(\mu)$",
         ),
     ]
     fig, axes = _make_grid(

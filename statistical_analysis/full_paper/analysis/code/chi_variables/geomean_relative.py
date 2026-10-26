@@ -1,23 +1,22 @@
-r"""Between- vs within-seed geomean boxplots for all χ metrics.
+r"""Between-seed and persistent-node geomean boxplots for all χ metrics.
 
-Three Nature-width PDFs per (Height, Vs1), never mixed, each a 3×3 factor
+Two Nature-width PDFs per (Height, Vs1), never mixed, each a 3×3 factor
 grid (same layout as TF qualitative / central profiles: vary \(r_h\), CoV,
 \(a_{hv}\); center column shared):
 
 - ``seed`` (between seeds): one seed, all nodes —
-  \(G_{\mathrm{seed},j}/G_{\mathrm{global}}\); a cross marks the first seed
-  (``first_seed``)
-- ``within`` (within seeds): every node of every seed relative to its own seed
-  geomean — \(\chi_{ij}/G_{\mathrm{seed},j}\); the seed-specific spatial scatter
+  \(\exp(\mu_{\mathrm{seeds},j}-\mu)\); a cross marks the representative seed
+  (``representative_seed``)
 - ``node`` (persistent node effect): one node, all seeds —
-  \(G_{\mathrm{node},i}/G_{\mathrm{global}}\); a cross marks the center node
+  \(\exp(\mu_{\mathrm{nodes},i}-\mu)\); a cross marks the center node
   (``CENTER_NODE``) and a grey band the \(P_{10}\)–\(P_{90}\) spread expected
   from seed-averaging noise alone (no node effect)
 - Native boxplots (IQR box, median line, \(P_{10}\)–\(P_{90}\) whiskers,
   fliers beyond) drawn straight from each cloud
-- One symmetric log \(y\)-range (equal ln units) shared by every panel of
-  every figure, set from the widest cloud, so box heights compare directly
-  across kinds and (H, Vs1)
+- One symmetric log \(y\)-range per kind, shared by every panel and every
+  (H, Vs1) of that kind and set from its widest cloud — node effects are an
+  order of magnitude smaller than seed effects, so a range shared across kinds
+  would flatten the node boxes
 
 Writes under ``figure_dir("chi_variables", "geomean_relative")``.
 """
@@ -31,14 +30,16 @@ import h5py
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+from matplotlib.axes import Axes
 from matplotlib.colors import to_rgb
+from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
-from matplotlib.ticker import FuncFormatter
+from matplotlib.ticker import FixedLocator, FuncFormatter, NullLocator
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from _shared import CENTER_NODE, first_seed  # noqa: E402
+from _shared import CENTER_NODE, representative_seed  # noqa: E402
 from config import (  # noqa: E402
     BOX_ROOT,
     DATA_LINEWIDTH,
@@ -80,10 +81,8 @@ BOX_WIDTH = 0.5
 METRIC_GAP = 1.0
 # Native Matplotlib hatch strings, shared by legend glyphs and panel boxes.
 SEED_HATCH = "..."
-WITHIN_HATCH = "xxx"
 NODE_HATCH = "///"
 SEED_FACE_ALPHA = 0.22
-WITHIN_FACE_ALPHA = 0.18
 NODE_FACE_ALPHA = 0.16
 # Null band: P10–P90 of G_node/G_global if nodes had no persistent effect,
 # i.e. N(0, σ_W²/N_s) in ln units with σ_W the pooled within-seed sd.
@@ -94,11 +93,11 @@ NULL_BAND_HALF_WIDTH = 0.36
 # Head-room on the shared symmetric ln range.
 Y_PAD = 1.05
 HATCH_EDGE = "0.2"
-# Cross marking where the reference sample (center node / first seed) sits
+# Labelled y-ticks when a kind's range is narrower than a factor of 2.
+NARROW_YTICKS = (0.5, 0.67, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 2.0)
+# Cross marking where the reference sample (center node / representative seed) sits
 # inside the full geomean box distribution.
 REF_MARKER = "X"
-# Offset of the first-seed bar from the pooled within-seed box centre.
-REF_BAR_OFFSET = BOX_WIDTH / 2 + 0.1
 REF_MARKER_SIZE = 5.5
 REF_MARKER_COLOR = "black"
 REF_MARKER_EDGE = "white"
@@ -121,39 +120,27 @@ LEGEND_FRAME = {
 DOC_WIDTH, FIG_HEIGHT = figsize(aspect=0.88)
 
 # One figure per kind — the clouds are never drawn together. "ref" names the
-# reference sample marked by the cross: a single value for ``seed``/``node``;
-# for ``within`` the first seed's own node cloud, drawn as a P10–P90 bar
-# beside the pooled box with the cross at its median.
+# reference sample marked by the cross.
 KINDS: dict[str, dict] = {
     "seed": {
         "title": r"Between seeds: one seed, all nodes",
         "hatch": SEED_HATCH,
         "face_alpha": SEED_FACE_ALPHA,
-        "legend": r"$G_{\mathrm{seed}}/G_{\mathrm{global}}$",
-        "ref": "first_seed",
-        "ref_legend": "first seed ({ref})",
-        "ylabel": r"$G_{\mathrm{seed}}/G_{\mathrm{global}}$",
-        "unity": r"$G_{\mathrm{seed}}=G_{\mathrm{global}}$",
-    },
-    "within": {
-        "title": r"Within seeds: all nodes of each seed",
-        "hatch": WITHIN_HATCH,
-        "face_alpha": WITHIN_FACE_ALPHA,
-        "legend": r"$\chi/G_{\mathrm{seed}}$",
-        "ref": "first_seed",
-        "ref_legend": r"first seed ({ref}): median, $P_{{10}}$–$P_{{90}}$ over nodes",
-        "ylabel": r"$\chi/G_{\mathrm{seed}}$",
-        "unity": r"$\chi=G_{\mathrm{seed}}$",
+        "legend": r"$\exp(\mu_{\mathrm{seeds}}-\mu)$",
+        "ref": "rep_seed",
+        "ref_legend": "representative seed ({ref})",
+        "ylabel": r"$\exp(\mu_{\mathrm{seeds}}-\mu)$",
+        "unity": r"$\mu_{\mathrm{seeds}}=\mu$",
     },
     "node": {
         "title": r"Persistent node effect: one node, all seeds",
         "hatch": NODE_HATCH,
         "face_alpha": NODE_FACE_ALPHA,
-        "legend": r"$G_{\mathrm{node}}/G_{\mathrm{global}}$",
+        "legend": r"$\exp(\mu_{\mathrm{nodes}}-\mu)$",
         "ref": "center_node",
         "ref_legend": "center node ({ref})",
-        "ylabel": r"$G_{\mathrm{node}}/G_{\mathrm{global}}$",
-        "unity": r"$G_{\mathrm{node}}=G_{\mathrm{global}}$",
+        "ylabel": r"$\exp(\mu_{\mathrm{nodes}}-\mu)$",
+        "unity": r"$\mu_{\mathrm{nodes}}=\mu$",
     },
 }
 
@@ -171,6 +158,8 @@ def load_ratios(path: Path = DATA_PATH) -> pd.DataFrame:
     cols = ["Vs1", "Height", "CoV", "rH", "aHV", "channel", "seed", *METRICS]
     with h5py.File(path, "r") as f:
         g = f["master"]
+        if not isinstance(g, h5py.Group):
+            raise TypeError(f"Expected 'master' in {f.filename!r} to be an HDF5 group")
         df = pd.DataFrame({c: _h5_dataset_values(g, c) for c in cols})
     return df.rename(columns={"channel": "node"})
 
@@ -203,14 +192,13 @@ def cell_matrix(
 def cell_clouds(
     arr: np.ndarray, nodes: np.ndarray, seeds: np.ndarray, ref_seed: int
 ) -> dict[str, tuple[np.ndarray, np.ndarray, float]]:
-    r"""Per-kind (ratio cloud, reference ratios, null half-width in ln) for a cell.
+    r"""Per-kind (ratio cloud, reference ratios, null half-width in log units) for a cell.
 
-    ``seed``: \(G_{\mathrm{seed},j}/G_{\mathrm{global}}\); ``within``:
-    \(\chi_{ij}/G_{\mathrm{seed},j}\) pooled over nodes and seeds; ``node``:
-    \(G_{\mathrm{node},i}/G_{\mathrm{global}}\). Reference ratios are
-    ``[value]`` for ``seed``/``node`` and ``[P10, median, P90]`` of the first
-    seed's node cloud for ``within``. The null half-width (``node`` only) is
-    the P90 of \(N(0,\sigma_W^2/N_s)\).
+    ``seed``: \(\exp(\mu_{\mathrm{seeds},j}-\mu)\); ``node``:
+    \(\exp(\mu_{\mathrm{nodes},i}-\mu)\). The reference ratio is the
+    representative seed / center node. The null half-width (``node`` only) is
+    the P90 of \(N(0,\sigma^2_{\mathrm{within}}/N_{\mathrm{seeds}})\), with
+    \(\sigma_{\mathrm{within}}\) the sd of \(\chi_{ij}/\exp(\mu_{\mathrm{seeds},j})\) in log units.
     """
     nan = float("nan")
     with np.errstate(invalid="ignore", divide="ignore"):
@@ -233,18 +221,11 @@ def cell_clouds(
         ok = hit.size and np.isfinite(vals[hit[0]])
         return np.array([np.exp(vals[hit[0]]) if ok else nan])
 
-    def _seed_spread(ref: int) -> np.ndarray:
-        hit = np.flatnonzero(seeds == ref)
-        col = ln_within[:, hit[0]] if hit.size else np.asarray([])
-        col = col[np.isfinite(col)]
-        return np.exp(np.percentile(col, [10, 50, 90])) if col.size else np.full(3, nan)
-
     def _cloud(vals: np.ndarray) -> np.ndarray:
         return np.exp(vals[np.isfinite(vals)])
 
     return {
         "seed": (_cloud(ln_seed), _at(ln_seed, seeds, ref_seed), nan),
-        "within": (np.exp(within_flat), _seed_spread(ref_seed), nan),
         "node": (_cloud(ln_node), _at(ln_node, nodes, CENTER_NODE), null_hw),
     }
 
@@ -255,7 +236,7 @@ def _face_rgba(color: str, face_alpha: float) -> tuple[float, float, float, floa
 
 
 def _draw_boxplot(
-    ax: plt.Axes,
+    ax: Axes,
     data: list[np.ndarray],
     positions: list[float],
     colors: list[str],
@@ -311,8 +292,7 @@ def _legend_handles(kind: str, ref: int | None) -> list:
                 [0],
                 [0],
                 color=REF_MARKER_COLOR,
-                lw=1.1,
-                ls="-" if kind == "within" else "none",
+                ls="none",
                 marker=REF_MARKER,
                 markersize=REF_MARKER_SIZE,
                 markerfacecolor=REF_MARKER_COLOR,
@@ -336,7 +316,7 @@ def _legend_handles(kind: str, ref: int | None) -> list:
 
 def _make_3x3_figure(
     *, h: float, vs1: float, kind: str, ref: int | None
-) -> tuple[plt.Figure, np.ndarray]:
+) -> tuple[Figure, np.ndarray]:
     fig = plt.figure(figsize=(DOC_WIDTH, FIG_HEIGHT))
     gs = fig.add_gridspec(
         2,
@@ -384,7 +364,7 @@ def _make_3x3_figure(
     return fig, axes
 
 
-def _annotate_panel(ax: plt.Axes, i: int, rh: float, cov: float, ahv: float) -> None:
+def _annotate_panel(ax: Axes, i: int, rh: float, cov: float, ahv: float) -> None:
     add_panel_label(ax, i, alpha=0.75)
     ax.text(
         0.02,
@@ -411,7 +391,7 @@ def gather_clouds(df: pd.DataFrame, *, h: float, vs1: float) -> dict[str, PanelR
 
     Clouds stay raw — the boxplot computes its own quartiles/whiskers/fliers.
     """
-    ref_seed = first_seed(df)
+    ref_seed = representative_seed(df)
     df_hv = df[(df["Height"] == h) & (df["Vs1"] == vs1)]
     out: dict[str, PanelRows] = {k: [] for k in KINDS}
     for rh, cov, ahv in PANELS:
@@ -427,14 +407,15 @@ def gather_clouds(df: pd.DataFrame, *, h: float, vs1: float) -> dict[str, PanelR
     return out
 
 
-def max_abs_ln(clouds: dict[str, PanelRows]) -> float:
-    """Largest |ln ratio| over every cloud (sets the shared symmetric y-range)."""
+def max_abs_ln(panels: PanelRows) -> float:
+    """Largest |ln ratio| over every cloud and null band of one kind (sets its y-range)."""
     m = 0.0
-    for panels in clouds.values():
-        for rows in panels:
-            for cloud, _, _, _ in rows:
-                if cloud.size:
-                    m = max(m, float(np.max(np.abs(np.log(cloud)))))
+    for rows in panels:
+        for cloud, _, null_hw, _ in rows:
+            if cloud.size:
+                m = max(m, float(np.max(np.abs(np.log(cloud)))))
+            if np.isfinite(null_hw):
+                m = max(m, null_hw)
     return m
 
 
@@ -454,16 +435,22 @@ def plot_geomean_relative(
     tick_pos = [float(i) * METRIC_GAP for i in range(len(METRICS))]
     tick_lab = [metric_label(m) for m in METRICS]
 
-    # Symmetric log range in equal ln units, shared by every figure.
+    # Symmetric log range in equal ln units, shared by every figure of this kind.
     axes[0, 0].set_yscale("log")
     axes[0, 0].set_ylim(np.exp(-ln_lim), np.exp(ln_lim))
     plain = FuncFormatter(lambda v, _: f"{v:g}")
     axes[0, 0].yaxis.set_major_formatter(plain)
-    axes[0, 0].yaxis.set_minor_formatter(
-        FuncFormatter(
-            lambda v, _: f"{v:g}" if round(v / 10 ** np.floor(np.log10(v))) in (2, 5) else ""
+    if ln_lim < np.log(2.0):
+        # Narrow range (node effects): the 2/5 minor labels never land inside it.
+        ticks = [t for t in NARROW_YTICKS if abs(np.log(t)) <= ln_lim]
+        axes[0, 0].yaxis.set_major_locator(FixedLocator(ticks))
+        axes[0, 0].yaxis.set_minor_locator(NullLocator())
+    else:
+        axes[0, 0].yaxis.set_minor_formatter(
+            FuncFormatter(
+                lambda v, _: f"{v:g}" if round(v / 10 ** np.floor(np.log10(v))) in (2, 5) else ""
+            )
         )
-    )
 
     for i, ((rh, cov, ahv), rows) in enumerate(zip(PANELS, panel_data)):
         ax = axes.flat[i]
@@ -484,21 +471,10 @@ def plot_geomean_relative(
         _draw_boxplot(
             ax, clouds, tick_pos, colors, hatch=spec["hatch"], face_alpha=spec["face_alpha"]
         )
-        if kind == "within":
-            for x, (_, (p10, _, p90), _, _) in zip(tick_pos, rows):
-                ax.plot(
-                    [x + REF_BAR_OFFSET] * 2,
-                    [p10, p90],
-                    color=REF_MARKER_COLOR,
-                    lw=1.1,
-                    solid_capstyle="butt",
-                    zorder=4,
-                )
         if ref is not None:
-            x_ref = REF_BAR_OFFSET if kind == "within" else 0.0
             ax.plot(
-                [x + x_ref for x in tick_pos],
-                [ref_vals[len(ref_vals) // 2] for _, ref_vals, _, _ in rows],
+                tick_pos,
+                [ref_vals[0] for _, ref_vals, _, _ in rows],
                 ls="none",
                 marker=REF_MARKER,
                 markersize=REF_MARKER_SIZE,
@@ -530,35 +506,33 @@ def plot_geomean_relative(
     return paths[0]
 
 
-def build_summary_md(written: list[Path], ln_lim: float) -> str:
+def build_summary_md(written: list[Path], ln_lims: dict[str, float]) -> str:
     lines = [
-        "# Between- vs within-seed geomean boxplots",
+        "# Between-seed and persistent-node geomean boxplots",
         "",
         "3×3 factor-grid boxplots for all χ metrics, one figure per kind (never "
         "mixed). Panel layout matches TF qualitative / central profiles "
         r"(\(r_h\), CoV, \(a_{hv}\) sweeps; center column shared).",
         "",
-        r"- `seed` — between seeds: \(G_{\mathrm{seed},j}/G_{\mathrm{global}}\) "
-        r"with \(G_{\mathrm{seed},j}=\exp(N_x^{-1}\sum_i\ln\chi_{ij})\) "
-        f"(hatch `{SEED_HATCH}`); cross = first seed",
-        r"- `within` — within seeds: \(\chi_{ij}/G_{\mathrm{seed},j}\) pooled over "
-        f"all nodes and seeds (hatch `{WITHIN_HATCH}`); the seed-specific spatial scatter; "
-        "black bar = first seed's own \\(P_{10}\\)–\\(P_{90}\\) over nodes, cross at its median",
-        r"- `node` — persistent node effect: \(G_{\mathrm{node},i}/G_{\mathrm{global}}\) "
-        r"with \(G_{\mathrm{node},i}=\exp(N_s^{-1}\sum_j\ln\chi_{ij})\) "
+        r"- `seed` — between seeds: \(\exp(\mu_{\mathrm{seeds},j}-\mu)\) "
+        r"with \(\mu_{\mathrm{seeds},j}=N_{\mathrm{nodes}}^{-1}\sum_i\log\chi_{ij}\) "
+        f"(hatch `{SEED_HATCH}`); cross = representative seed",
+        r"- `node` — persistent node effect: \(\exp(\mu_{\mathrm{nodes},i}-\mu)\) "
+        r"with \(\mu_{\mathrm{nodes},i}=N_{\mathrm{seeds}}^{-1}\sum_j\log\chi_{ij}\) "
         f"(hatch `{NODE_HATCH}`); cross = center node ({CENTER_NODE}); grey band = "
-        r"\(\exp(\pm z_{0.9}\,\sigma_W/\sqrt{N_s})\), the \(P_{10}\)–\(P_{90}\) "
-        "expected from seed-averaging noise alone",
-        r"- \(G_{\mathrm{global}}=\exp(\overline{\ln\chi})\) over the cell",
-        r"- One symmetric log \(y\)-range shared by every panel and figure: "
-        rf"\(\exp(\pm{ln_lim:.2f})\) (widest cloud × {Y_PAD:g}), so box heights "
-        "compare in equal ln units",
+        r"\(\exp(\pm z_{0.9}\,\sigma_{\mathrm{within}}/\sqrt{N_{\mathrm{seeds}}})\), the "
+        r"\(P_{10}\)–\(P_{90}\) expected from seed-averaging noise alone",
+        r"- \(\mu\): mean of \(\log\chi\) over the cell (\(\log\) = natural log)",
+        r"- One symmetric log \(y\)-range per kind, shared by every panel and "
+        f"(H, Vs1) of that kind (widest cloud × {Y_PAD:g}): "
+        + ", ".join(rf"`{k}` \(\exp(\pm{v:.2f})\)" for k, v in ln_lims.items())
+        + "; box heights compare in equal log units within a kind, not across kinds",
         r"- Boxplots drawn straight from each cloud (native Matplotlib "
         r"``ax.boxplot``): box spans the IQR, whiskers reach the "
         r"\(P_{10}\)–\(P_{90}\) range (clipped to the data), dots beyond are "
         r"fliers",
         "- Horizontal tick: median; dashed: unity",
-        "- Variance shares (between-seed \\(f_\\mu\\), within-seed \\(f_W\\)) vs "
+        "- Variance shares (\\(f_{\\mathrm{between}}\\), \\(f_{\\mathrm{within}}\\)) vs "
         "factors: see `variability_plots.py`",
         "",
         "## Outputs",
@@ -585,16 +559,17 @@ def main() -> None:
     print(f"  rows={len(df):,}")
     print(f"  → {out_dir}")
 
-    # Pass 1: every cloud first, so one y-range can be shared by all figures.
+    # Pass 1: every cloud first, so each kind gets one y-range shared by all its figures.
     clouds: dict[tuple[float, float], dict[str, PanelRows]] = {}
     for h in H_LIST:
         for vs1 in VS1_LIST:
             print(f"  gathering H={h:.0f}, Vs1={vs1:.0f} …")
             clouds[(h, vs1)] = gather_clouds(df, h=h, vs1=vs1)
-    ln_lim = Y_PAD * max(max_abs_ln(c) for c in clouds.values())
-    print(f"  shared y-range: exp(±{ln_lim:.2f})")
+    ln_lims = {kind: Y_PAD * max(max_abs_ln(c[kind]) for c in clouds.values()) for kind in KINDS}
+    for kind, lim in ln_lims.items():
+        print(f"  {kind} y-range: exp(±{lim:.2f})")
 
-    refs = {"first_seed": first_seed(df), "center_node": CENTER_NODE, None: None}
+    refs = {"rep_seed": representative_seed(df), "center_node": CENTER_NODE, None: None}
     written: list[Path] = []
     for (h, vs1), by_kind in clouds.items():
         for kind, panel_data in by_kind.items():
@@ -603,7 +578,7 @@ def main() -> None:
                 h=h,
                 vs1=vs1,
                 kind=kind,
-                ln_lim=ln_lim,
+                ln_lim=ln_lims[kind],
                 ref=refs[KINDS[kind]["ref"]],
                 out_dir=out_dir,
             )
@@ -611,7 +586,7 @@ def main() -> None:
             print(f"    {p.name}")
 
     md_path = out_dir / "summary.md"
-    md_path.write_text(build_summary_md(written, ln_lim), encoding="utf-8")
+    md_path.write_text(build_summary_md(written, ln_lims), encoding="utf-8")
     print(f"Wrote {md_path}")
     print(f"Done → {out_dir}")
 

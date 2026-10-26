@@ -1,11 +1,11 @@
 """Per-design-cell mean / variance sample-size adequacy for χ ratios.
 
-For each of 243 design cells × 5 metrics on ln(χ):
+For each of 243 design cells × 5 metrics on log χ (natural log):
 
-- Seed-blocked SE of the cell mean (geomean) vs number of seeds S
-- Seed-blocked SE of the cell variance under seed heteroscedasticity
+- Seed-blocked RSE of the cell geomean vs number of seeds
+- Seed-blocked RSE of the cell variance under seed heteroscedasticity
 - CosWM spatial n_eff and naive vs corrected analytical SE cross-checks
-- Seeds required for relative-precision targets; adequacy at S=100
+- Seeds required for relative-precision targets; adequacy at N_seeds=100
 
 Writes CSV + markdown + one 2-panel figure under
 ``figure_dir("chi_variables", "mean_variance_adequacy")``.
@@ -337,7 +337,7 @@ def build_summary_md(cell_df: pd.DataFrame, curves: pd.DataFrame) -> str:
         "# Mean / variance sample-size adequacy",
         "",
         "Per design cell × metric on the 1D-normalized ratios χ from "
-        "`join_master.h5`, with working scale \\(Y = \\ln\\chi\\) (lognormal "
+        "`join_master.h5`, with working scale \\(\\log\\chi\\) (lognormal "
         "model for χ).",
         "",
         "Canonical symbols: `statistical_analysis/full_paper/analysis/NOTATION.md`.",
@@ -345,9 +345,9 @@ def build_summary_md(cell_df: pd.DataFrame, curves: pd.DataFrame) -> str:
         "## Setup",
         "",
         "Each design cell fixes `(Vs1, Height, CoV, rH, aHV)`. Within a cell "
-        "the array is \\(Y_{ij}\\) for nodes \\(i = 1,\\ldots,N_x\\) "
-        f"(\\(N_x = {N_NODES}\\), \\(\\Delta x = {DX_M:g}\\,\\mathrm{{m}}\\)) and "
-        f"seeds \\(j = 1,\\ldots,N_s\\) (\\(N_s = {N_SEEDS}\\) in the experiment).",
+        "the array is \\(\\log\\chi_{ij}\\) for nodes \\(i = 1,\\ldots,N_{\\mathrm{nodes}}\\) "
+        f"(\\(N_{{\\mathrm{{nodes}}}} = {N_NODES}\\), \\(\\Delta x = {DX_M:g}\\,\\mathrm{{m}}\\)) and "
+        f"seeds \\(j = 1,\\ldots,N_{{\\mathrm{{seeds}}}}\\) (\\(N_{{\\mathrm{{seeds}}}} = {N_SEEDS}\\) in the experiment).",
         "",
         "Prior diagnostics imply:",
         "",
@@ -356,8 +356,8 @@ def build_summary_md(cell_df: pd.DataFrame, curves: pd.DataFrame) -> str:
         "(CosWM ACF; \\(\\hat\\rho(2\\,\\mathrm{m}) \\approx 0.96\\)–\\(0.99\\)).",
         "- Within-cell seed variances are strongly heteroscedastic.",
         "",
-        r"Therefore \(N_x N_s\) must **not** be treated as iid. Precision of "
-        "cell-level \\(\\mu = \\mathbb{E}[Y]\\) and \\(\\sigma^2 = \\mathrm{Var}(Y)\\) "
+        r"Therefore \(N_{\mathrm{nodes}} N_{\mathrm{seeds}}\) must **not** be treated as iid. Precision of "
+        "cell-level \\(\\mu = \\mathbb{E}[\\log\\chi]\\) and \\(\\sigma^2 = \\mathrm{Var}(\\log\\chi)\\) "
         "is assessed with seed-blocked estimators; spatial correlation enters "
         "via seed aggregation (mean) and CosWM \\(n_{\\mathrm{eff}}\\) (variance "
         "cross-check).",
@@ -367,46 +367,44 @@ def build_summary_md(cell_df: pd.DataFrame, curves: pd.DataFrame) -> str:
         "Seed spatial means",
         "",
         r"$$",
-        r"\hat\mu_j = N_x^{-1}\sum_{i=1}^{N_x} Y_{ij},"
+        r"\hat\mu_{\mathrm{seeds},j} = N_{\mathrm{nodes}}^{-1}\sum_{i=1}^{N_{\mathrm{nodes}}} \log\chi_{ij},"
         r"\qquad"
-        r"\hat\mu = N_s^{-1}\sum_{j=1}^{N_s}\hat\mu_j,"
-        r"\qquad"
-        r"\hat G = e^{\hat\mu}.",
+        r"\hat\mu = N_{\mathrm{seeds}}^{-1}\sum_{j=1}^{N_{\mathrm{seeds}}}\hat\mu_{\mathrm{seeds},j}.",
         r"$$",
         "",
         "Under seed independence (supported by prior IID checks),",
         "",
         r"$$",
-        r"\mathrm{SE}(\hat\mu) = \frac{s_\mu}{\sqrt{N_s}},"
+        r"\mathrm{SE}(\hat\mu) = \frac{s_\mu}{\sqrt{N_{\mathrm{seeds}}}},"
         r"\qquad "
-        r"s_\mu^2 = \frac{1}{N_s-1}\sum_{j=1}^{N_s}(\hat\mu_j-\hat\mu)^2.",
+        r"s_\mu^2 = \frac{1}{N_{\mathrm{seeds}}-1}\sum_{j=1}^{N_{\mathrm{seeds}}}(\hat\mu_{\mathrm{seeds},j}-\hat\mu)^2.",
         r"$$",
         "",
-        "Spatial correlation is absorbed into \\(\\{\\hat\\mu_j\\}\\): "
+        "Spatial correlation is absorbed into \\(\\{\\hat\\mu_{\\mathrm{seeds},j}\\}\\): "
         "high within-seed \\(\\rho\\) reduces the precision of each "
-        "\\(\\hat\\mu_j\\) but does not add a false factor of \\(N_x\\) to the "
+        "\\(\\hat\\mu_{\\mathrm{seeds},j}\\) but does not add a false factor of \\(N_{\\mathrm{nodes}}\\) to the "
         "degrees of freedom for \\(\\hat\\mu\\).",
         "",
         "Delta method for the geomean:",
         "",
         r"$$",
-        r"\mathrm{SE}(\hat G)\approx \hat G\,\mathrm{SE}(\hat\mu),"
+        r"\mathrm{SE}(e^{\hat\mu})\approx e^{\hat\mu}\,\mathrm{SE}(\hat\mu),"
         r"\qquad"
-        r"\mathrm{RSE}(\hat G)=\mathrm{SE}(\hat\mu).",
+        r"\mathrm{RSE}(e^{\hat\mu})=\mathrm{SE}(\hat\mu).",
         r"$$",
         "",
         "Classical \\(\\mathrm{RSE}(\\hat\\mu)=\\mathrm{SE}(\\hat\\mu)/|\\hat\\mu|\\) "
         f"is reported when \\(|\\hat\\mu| \\ge {MU_ABS_FLOOR:g}\\); otherwise it "
         "is ill-defined (e.g. \\(f\\_ratio\\) near 1 on the raw scale).",
         "",
-        "Seeds required so \\(\\mathrm{RSE}(\\hat G)\\le\\varepsilon\\):",
+        "Seeds required so \\(\\mathrm{RSE}(e^{\\hat\\mu})\\le\\varepsilon\\):",
         "",
         r"$$",
-        r"N_{s,\mu}(\varepsilon)=\left\lceil(s_\mu/\varepsilon)^2\right\rceil.",
+        r"N_{\mathrm{seeds},\mu}(\varepsilon)=\left\lceil(s_\mu/\varepsilon)^2\right\rceil.",
         r"$$",
         "",
-        rf"**Sufficiency (mean):** at \(N_s={N_SEEDS}\), declare adequate if "
-        f"\\(\\mathrm{{RSE}}(\\hat G)\\le {ADEQ_MEAN_RSE:g}\\).",
+        rf"**Sufficiency (mean):** at \(N_{{\mathrm{{seeds}}}}={N_SEEDS}\), declare adequate if "
+        f"\\(\\mathrm{{RSE}}(e^{{\\hat\\mu}})\\le {ADEQ_MEAN_RSE:g}\\).",
         "",
         "## B. Cell variance",
         "",
@@ -416,38 +414,38 @@ def build_summary_md(cell_df: pd.DataFrame, curves: pd.DataFrame) -> str:
         "",
         r"$$",
         r"n_{\mathrm{eff}}"
-        r"= \frac{N_x}{1+2\sum_{k=1}^{N_x-1}\bigl(1-k/N_x\bigr)\rho(k\,\Delta x)}.",
+        r"= \frac{N_{\mathrm{nodes}}}{1+2\sum_{k=1}^{N_{\mathrm{nodes}}-1}\bigl(1-k/N_{\mathrm{nodes}}\bigr)\rho(k\,\Delta x)}.",
         r"$$",
         "",
         "Under a Gaussian dependent sample, "
         r"\(\mathrm{Var}(s_j^2)\approx 2\sigma_j^4/(n_{\mathrm{eff}}-1)\). "
-        "Typically \\(n_{\\mathrm{eff}}\\ll N_x\\), so the 101-node aperture does "
+        "Typically \\(n_{\\mathrm{eff}}\\ll N_{\\mathrm{nodes}}\\), so the 101-node aperture does "
         "not provide 101 independent variance degrees of freedom.",
         "",
         "### Heteroscedastic seed pooling",
         "",
-        "Per-seed sample variances \\(s_j^2=\\mathrm{Var}_i(Y_{ij})\\) (ddof=1), then",
+        "Per-seed sample variances \\(s_j^2=\\mathrm{Var}_i(\\log\\chi_{ij})\\) (ddof=1), then",
         "",
         r"$$",
-        r"\hat\sigma^2 = N_s^{-1}\sum_{j=1}^{N_s} s_j^2,"
+        r"\hat\sigma^2 = N_{\mathrm{seeds}}^{-1}\sum_{j=1}^{N_{\mathrm{seeds}}} s_j^2,"
         r"\qquad"
-        r"\mathrm{SE}(\hat\sigma^2)=\frac{s_{s^2}}{\sqrt{N_s}},",
+        r"\mathrm{SE}(\hat\sigma^2)=\frac{s_{s^2}}{\sqrt{N_{\mathrm{seeds}}}},",
         r"$$",
         "",
         r"with \(s_{s^2}\) the sample SD of \(\{s_j^2\}\). This "
         "**seed-block** SE automatically reflects seed heteroscedasticity "
-        r"and within-seed spatial dependence (no iid \(N_x N_s\) assumption).",
+        r"and within-seed spatial dependence (no iid \(N_{\mathrm{nodes}} N_{\mathrm{seeds}}\) assumption).",
         "",
         "Relative SE \\(\\mathrm{RSE}(\\hat\\sigma^2)"
         "=\\mathrm{SE}(\\hat\\sigma^2)/\\hat\\sigma^2\\). Seeds required for "
         "target \\(\\varepsilon\\):",
         "",
         r"$$",
-        r"N_{s,\sigma^2}(\varepsilon)"
+        r"N_{\mathrm{seeds},\sigma^2}(\varepsilon)"
         r"=\left\lceil\bigl(s_{s^2}/(\varepsilon\,\hat\sigma^2)\bigr)^2\right\rceil.",
         r"$$",
         "",
-        rf"**Sufficiency (variance):** at \(N_s={N_SEEDS}\), declare adequate if "
+        rf"**Sufficiency (variance):** at \(N_{{\mathrm{{seeds}}}}={N_SEEDS}\), declare adequate if "
         f"\\(\\mathrm{{RSE}}(\\hat\\sigma^2)\\le {ADEQ_VAR_RSE:g}\\).",
         "",
         "### Analytical cross-checks",
@@ -455,26 +453,27 @@ def build_summary_md(cell_df: pd.DataFrame, curves: pd.DataFrame) -> str:
         r"For a Gaussian iid sample of size \(n\), "
         r"\(\mathrm{SE}(s^2)=\sigma^2\sqrt{2/(n-1)}\). We report:",
         "",
-        r"- Naive: \(n = N_x N_s\) (overstates precision under spatial correlation).",
-        r"- CosWM-corrected: \(n = N_s\,n_{\mathrm{eff}}\).",
-        r"- Seed-block empirical: \(s_{s^2}/\sqrt{N_s}\) (primary).",
+        r"- Naive: \(n = N_{\mathrm{nodes}} N_{\mathrm{seeds}}\) (overstates precision under spatial correlation).",
+        r"- CosWM-corrected: \(n = N_{\mathrm{seeds}}\,n_{\mathrm{eff}}\).",
+        r"- Seed-block empirical: \(s_{s^2}/\sqrt{N_{\mathrm{seeds}}}\) (primary).",
         "",
         "CSV columns `ratio_naive_over_block` and `ratio_neff_over_block` "
-        rf"compare the first two to the seed-block SE at \(N_s={N_SEEDS}\).",
+        rf"compare the first two to the seed-block SE at \(N_{{\mathrm{{seeds}}}}={N_SEEDS}\).",
         "",
-        "## SE curves",
+        "## Convergence curves",
         "",
         f"Plug-in curves use \\(s_\\mu\\) and \\(s_{{s^2}}\\) estimated at full "
-        f"\\(N_s={N_SEEDS}\\), then \\(\\mathrm{{SE}}(N_s)=s/\\sqrt{{N_s}}\\) for "
-        f"\\(N_s \\in \\{{{', '.join(str(int(s)) for s in S_GRID)}\\}}\\). "
-        "Bands in the figure are p10–p90 across the 243 cells.",
+        f"\\(N_{{\\mathrm{{seeds}}}}={N_SEEDS}\\), then \\(\\mathrm{{SE}}(N_{{\\mathrm{{seeds}}}})=s/\\sqrt{{N_{{\\mathrm{{seeds}}}}}}\\) for "
+        f"\\(N_{{\\mathrm{{seeds}}}} \\in \\{{{', '.join(str(int(s)) for s in S_GRID)}\\}}\\). "
+        "The figure reports the corresponding relative standard errors; "
+        "bands are p10–p90 across the 243 cells.",
         "",
         "## Results by metric",
         "",
         "| Metric | med \\(n_{\\mathrm{eff}}\\) | med \\(s_\\mu\\) | med "
-        "RSE(\\(G\\)) @100 | med RSE(\\(\\sigma^2\\)) @100 | "
+        "RSE(\\(e^{\\mu}\\)) @100 | med RSE(\\(\\sigma^2\\)) @100 | "
         "frac adeq. mean | frac adeq. var | frac both | "
-        "med \\(N_{s,\\mathrm{req}}\\) mean 5% | med \\(N_{s,\\mathrm{req}}\\) var 10% |",
+        "med \\(N_{\\mathrm{seeds},\\mathrm{req}}\\) mean 5% | med \\(N_{\\mathrm{seeds},\\mathrm{req}}\\) var 10% |",
         "|--------|--------------------------:|-------------:|--------------------:|"
         "------------------------:|----------------:|---------------:|----------:|"
         "--------------------------:|-------------------------:|",
@@ -509,14 +508,14 @@ def build_summary_md(cell_df: pd.DataFrame, curves: pd.DataFrame) -> str:
     lines.extend(
         [
             "",
-            "## Spatial \\(n_{\\mathrm{eff}}\\) vs \\(N_x=101\\)",
+            "## Spatial \\(n_{\\mathrm{eff}}\\) vs \\(N_{\\mathrm{nodes}}=101\\)",
             "",
             f"Across all cell×metric rows with a valid ACF fit "
             f"(n={len(neff_all)}), median \\(n_{{\\mathrm{{eff}}}}="
             rf"{np.median(neff_all):.2f}\) "
             f"(p10={np.percentile(neff_all, 10):.2f}, "
             f"p90={np.percentile(neff_all, 90):.2f}) versus nominal "
-            rf"\(N_x={N_NODES}\). The aperture therefore contributes far fewer "
+            rf"\(N_{{\mathrm{{nodes}}}}={N_NODES}\). The aperture therefore contributes far fewer "
             "independent samples than a naive count suggests.",
             "",
         ]
@@ -528,14 +527,14 @@ def build_summary_md(cell_df: pd.DataFrame, curves: pd.DataFrame) -> str:
     if ratio.size:
         lines.extend(
             [
-                r"## Naive \(N_x N_s\) SE vs seed-block SE",
+                r"## Naive \(N_{\mathrm{nodes}} N_{\mathrm{seeds}}\) SE vs seed-block SE",
                 "",
                 f"Median ratio "
                 f"`se_sigma2_naive_S100 / se_sigma2_S100` = "
                 f"**{np.median(ratio):.3g}** "
                 f"(p10={np.percentile(ratio, 10):.3g}, "
                 f"p90={np.percentile(ratio, 90):.3g}). "
-                r"Values ≪ 1 mean the iid \(N_x N_s\) formula understates the "
+                r"Values ≪ 1 mean the iid \(N_{\mathrm{nodes}} N_{\mathrm{seeds}}\) formula understates the "
                 "true seed-block uncertainty (overconfident).",
                 "",
             ]
@@ -557,8 +556,8 @@ def build_summary_md(cell_df: pd.DataFrame, curves: pd.DataFrame) -> str:
         lines.append(
             f"- **`{metric}`**: median \\(n_{{\\mathrm{{eff}}}}="
             rf"{med.get('n_eff', float('nan')):.2f}\)≪{N_NODES}. "
-            f"At \\(N_s=100\\), median \\(\\mathrm{{SE}}(\\hat\\mu)={se_mu_med:.4g}\\), "
-            f"median \\(\\mathrm{{RSE}}(\\hat G)="
+            f"At \\(N_{{\\mathrm{{seeds}}}}=100\\), median \\(\\mathrm{{SE}}(\\hat\\mu)={se_mu_med:.4g}\\), "
+            f"median \\(\\mathrm{{RSE}}(e^{{\\hat\\mu}})="
             rf"{med.get('rse_G_S100', float('nan')):.4g}\) "
             f"({frac_mean:.0%} cells meet ≤{ADEQ_MEAN_RSE:g}; "
             f"mean adequacy: **{mean_ok}**"
@@ -568,7 +567,7 @@ def build_summary_md(cell_df: pd.DataFrame, curves: pd.DataFrame) -> str:
             rf"{med.get('rse_sigma2_S100', float('nan')):.4g}\) "
             f"({frac_var:.0%} meet ≤{ADEQ_VAR_RSE:g}; variance adequacy: "
             f"**{var_ok}**). Both: {frac_both:.0%}. "
-            f"Median seeds for \\(\\mathrm{{RSE}}(G)\\le 0.05\\): "
+            f"Median seeds for \\(\\mathrm{{RSE}}(e^{{\\mu}})\\le 0.05\\): "
             f"{med.get('S_req_mean_rse05', float('nan')):.0f}; "
             f"for \\(\\mathrm{{RSE}}(\\sigma^2)\\le 0.10\\): "
             f"{med.get('S_req_var_rse10', float('nan')):.0f}. "
@@ -582,23 +581,26 @@ def build_summary_md(cell_df: pd.DataFrame, curves: pd.DataFrame) -> str:
             "",
             "Fixing factors inside a design cell isolates \\(\\mu\\) and "
             "\\(\\sigma^2\\) as within-cell parameters. With the present "
-            f"\\(N_x\\times N_s = {N_NODES}\\times{N_SEEDS}\\) layout:",
+            f"\\(N_{{\\mathrm{{nodes}}}}\\times N_{{\\mathrm{{seeds}}}} = {N_NODES}\\times{N_SEEDS}\\) layout:",
             "",
             "1. **Mean / geomean** precision is governed by seed count and "
             "\\(s_\\mu\\); spatial replication mainly stabilises each "
-            "\\(\\hat\\mu_j\\), not the cell-level SE beyond that.",
+            "\\(\\hat\\mu_{\\mathrm{seeds},j}\\), not the cell-level SE beyond that.",
             "2. **Variance** precision is limited by seed heteroscedasticity "
-            "(\\(s_{s^2}\\)) and by \\(n_{\\mathrm{eff}}\\ll N_x\\); treating all "
+            "(\\(s_{s^2}\\)) and by \\(n_{\\mathrm{eff}}\\ll N_{\\mathrm{nodes}}\\); treating all "
             "node×seed samples as iid grossly overstates precision.",
-            r"3. Whether \(N_s=100\) is sufficient depends on the metric "
+            r"3. Whether \(N_{\mathrm{seeds}}=100\) is sufficient depends on the metric "
             "(see table and bullets above) under the stated 5% / 10% RSE rules.",
             "",
             "## Files",
             "",
             "- `adequacy_by_cell.csv` — one row per cell×metric",
-            r"- `se_curves.csv` — SE vs \(N_s\) percentiles by metric",
-            "- `mean_variance_adequacy.pdf` — panels (a) \\(\\mathrm{SE}(\\hat\\mu)\\) "
-            "vs \\(N_s\\), (b) \\(\\mathrm{SE}(\\hat\\sigma^2)\\) vs \\(N_s\\)",
+            r"- `se_curves.csv` — SE and RSE vs \(N_{\mathrm{seeds}}\) percentiles by metric",
+            "- `mean_variance_adequacy.pdf` — panels (a) "
+            "\\(\\mathrm{SE}(\\hat\\mu)\\) vs \\(N_{\\mathrm{seeds}}\\), "
+            "(b) \\(\\mathrm{RSE}(\\hat\\sigma^2)\\) vs \\(N_{\\mathrm{seeds}}\\) "
+            r"(panel (a) uses \(\mathrm{SE}(\hat\mu)\equiv\mathrm{RSE}[\exp(\hat\mu)]\) "
+            "on the \(\\log\\chi\) scale)",
             "",
         ]
     )
@@ -606,13 +608,26 @@ def build_summary_md(cell_df: pd.DataFrame, curves: pd.DataFrame) -> str:
 
 
 def plot_se_curves(curves: pd.DataFrame, out_dir: Path) -> list[Path]:
-    """Two-panel Nature figure: SE(μ) and SE(σ²) vs N_s."""
+    """Two-panel Nature figure: SE(μ) and variance RSE vs N_seeds."""
     apply_full_paper_style()
     fig, axes = plt.subplots(1, 2, figsize=figsize(aspect=0.45))
 
-    for ax, kind, ylab in [
-        (axes[0], "se_mu", r"$\mathrm{SE}(\hat\mu)$"),
-        (axes[1], "se_sigma2", r"$\mathrm{SE}(\hat\sigma^2)$"),
+    # se_mu ≡ rse_G on the log χ scale; label panel (a) as SE(μ) to match the SI caption.
+    for ax, kind, ylab, limit, limit_label in [
+        (
+            axes[0],
+            "se_mu",
+            r"$\mathrm{SE}(\hat\mu)$",
+            ADEQ_MEAN_RSE,
+            "5% limit",
+        ),
+        (
+            axes[1],
+            "rse_sigma2",
+            r"$\mathrm{RSE}(\hat\sigma^2)$",
+            ADEQ_VAR_RSE,
+            "10% limit",
+        ),
     ]:
         for metric in METRICS:
             m = curves[curves["metric"] == metric].sort_values("n_seeds")
@@ -631,14 +646,25 @@ def plot_se_curves(curves: pd.DataFrame, out_dir: Path) -> list[Path]:
                 lw=1.0,
                 label=metric_label(metric),
             )
+        ax.axhline(limit, color="0.25", ls="--", lw=0.8, zorder=1)
+        ax.text(
+            0.98,
+            limit * 1.08,
+            limit_label,
+            transform=ax.get_yaxis_transform(),
+            ha="right",
+            va="bottom",
+            color="0.25",
+            fontsize=6,
+        )
         ax.axvline(N_SEEDS, color="0.5", ls="--", lw=0.6, zorder=0)
-        ax.set_xlabel(r"Number of seeds $N_s$")
+        ax.set_xlabel(r"Number of seeds $N_{\mathrm{seeds}}$")
         ax.set_ylabel(ylab)
         ax.set_xlim(0, 105)
         if kind == "se_mu":
             ax.set_ylim(1e-3, 1e0)
         else:
-            ax.set_ylim(1e-7, 1e0)
+            ax.set_ylim(3e-2, 3e0)
         ax.set_yscale("log")
 
     handles, labels = axes[0].get_legend_handles_labels()
