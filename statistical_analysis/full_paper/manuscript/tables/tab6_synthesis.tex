@@ -1,14 +1,14 @@
 \begin{table*}[!ht]
-\caption{Synthesis of variance decomposition roles and what drives each kind of spread: SHAP ranks of the spread-model means (lower = more important; averaged over metrics) and three-level ALE amplitudes in $\ln s$ units ($0.69$ = spread doubles), for the between-seed spread $\mu_B=\mathrm{E}[\ln s_B]$ (B, all nodes) and the within-seed spread $\mu_W=\mathrm{E}[\ln s_W]$ (W, all seeds), with validated wave-scattering mechanisms.\label{tab:synthesis}}
-\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lcccccc@{}}
+\caption{What drives each head. Rank: mean rank of exact interventional SHAP importance (1 = most important), averaged over the five metrics. ALE: three-level ALE range on the scale of the head (units of $\log\chi$ for all three), averaged over metrics. $\sigma_{\mathrm{between}}$: between-seed SD of the site average $\mu_{\mathrm{seeds},j}$ (scale head of the seed-mean model); $\sigma_{\mathrm{within}}=e^{m+v^2}$: RMS within-seed (node-to-node) SD, from the location $m$ and scale $v$ of the $\log\sigma_{\mathrm{within},j}$ model; for $f_0^N$ the observed per-cell RMS, because its $\log\sigma_{\mathrm{within},j}$ is bimodal and the Normal overstates the second moment.\label{tab:synthesis}}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lccccccp{5.2cm}@{}}
 \toprule
-Parameter & Variance role & SHAP rank $\mu_B$ & SHAP rank $\mu_W$ & ALE amp.\ (B) & ALE amp.\ (W) & Physical mechanism (editable) \\
+Factor & Rank $\mu$ & Rank $\sigma_{\mathrm{between}}$ & Rank $\sigma_{\mathrm{within}}$ & ALE $\mu$ & ALE $\sigma_{\mathrm{between}}$ & ALE $\sigma_{\mathrm{within}}$ & Mechanism (editable) \\
 \midrule
-$V_{s1}$ & Median / impedance (low within-seed share) & 3.0 & 3.8 & 0.482 & 0.544 & Anchors 1D impedance / $f_0=V_{s1}/4H$; dominates median location shifts \\
-$H$ & Median / resonance anchor & 3.8 & 2.8 & 0.508 & 1.383 & Sets resonant period with $V_{s1}$; baseline site-period normalization \\
-$CoV$ & Primary $\bar s_W^2$ driver & 1.4 & 2.0 & 0.906 & 0.861 & Drives wave-phase randomization, within-seed variance, and upper-tail spread \\
-$r_h$ & Coherence / interaction scale & 4.6 & 4.6 & 0.398 & 0.346 & Sets interference scale; controls coherence decay and $r_h\times CoV$ coupling \\
-$a_{hv}$ & Between/within variance ratio & 2.2 & 1.8 & 0.841 & 0.980 & Directional focusing; modulates between- vs within-realization variance ratio \\
+$V_{s1}$ & 2.0 & 3.8 & 3.4 & 0.49 & 0.06 & 0.10 & Impedance contrast and $f_0=V_{s1}/4H$; sets the site-average amplification \\
+$H$ & 2.2 & 4.0 & 2.6 & 0.51 & 0.06 & 0.17 & Resonant period with $V_{s1}$; site-average and $\lvert TF\rvert$ dispersion \\
+$CoV$ & 2.4 & 1.6 & 2.4 & 0.12 & 0.09 & 0.13 & Scattering strength; main driver of both dispersions $\sigma_{\mathrm{between}}$ and $\sigma_{\mathrm{within}}$ \\
+$r_h$ & 4.8 & 2.8 & 4.8 & 0.03 & 0.07 & 0.05 & Correlation scale of the field; raises $\sigma_{\mathrm{between}}$ (fewer independent patches in the footprint) \\
+$a_{hv}$ & 3.6 & 2.8 & 1.8 & 0.06 & 0.09 & 0.14 & Anisotropy; layered fields ($a_{hv}$ large) reduce within-seed dispersion \\
 \bottomrule
 \end{tabular*}
 \end{table*}

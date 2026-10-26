@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Lean full-paper pipeline: skips OOM-prone / already-trained heavy steps by default.
+# Full-paper pipeline: Paper 1 (hierarchical NGBoost) and Paper 2 (spatial structure).
 #
 # Env knobs:
 #   FULL_PAPER_N_JOBS=4          # joblib workers (default: all cores)
 #   RUN_ALL_SEEDS=1              # include qualitative all_seeds_all_nodes (heavy)
-#   FORCE_RETRAIN=1              # re-run train_qbm / train_ngboost / train_sr
-#   RUN_SR=1                     # include symbolic regression
+#   FORCE_RETRAIN=1              # re-fit the hierarchical NGBoost models even if pickles exist
+#   RUN_SR=1                     # legacy pooled NGBoost + Sobol + symbolic regression (not in either paper)
 #
 # Log: statistical_analysis/full_paper/pipeline_run.log
 set -uo pipefail
@@ -52,20 +52,16 @@ echo "Pipeline start $(date -Is)"
 echo "Log: $LOG"
 echo "N_JOBS=${FULL_PAPER_N_JOBS:--1}  RUN_ALL_SEEDS=${RUN_ALL_SEEDS:-0}  FORCE_RETRAIN=${FORCE_RETRAIN:-0}  RUN_SR=${RUN_SR:-0}"
 
-# 1. Appendix
-run "appendix_im" "$PY" analysis/appendix_im/plot_peak_stability.py
-
-# 2. Qualitative TF — skip all_seeds by default (was OOM-killing the previous run)
-run "qualitative_center_one" "$PY" analysis/qualitative/run_tf.py --mode center_node_one_seed
+# 1. Qualitative TF figures (Paper 1 Fig4–5)
 run "qualitative_center" "$PY" analysis/qualitative/run_tf.py --mode center_node_all_seeds
 run "qualitative_one_seed" "$PY" analysis/qualitative/run_tf.py --mode one_seed_all_nodes
 if [[ "${RUN_ALL_SEEDS:-0}" == "1" ]]; then
   run "qualitative_all_seeds" "$PY" analysis/qualitative/run_tf.py --mode all_seeds_all_nodes
 else
-  skip "qualitative_all_seeds" "set RUN_ALL_SEEDS=1 to enable; capped plot curves if enabled"
+  skip "qualitative_all_seeds" "set RUN_ALL_SEEDS=1 to enable"
 fi
 
-# 3. chi_variables
+# 2. Descriptive χ variables (cell_summary feeds the ceilings and the footprint table)
 run "central_variability" "$PY" "$CODE/chi_variables/central_variability.py"
 run "mean_variance_adequacy" "$PY" "$CODE/chi_variables/mean_variance_adequacy.py"
 run "metric_heteroscedasticity" "$PY" "$CODE/chi_variables/metric_heteroscedasticity.py"
@@ -73,91 +69,75 @@ run "node_seed_iid" "$PY" "$CODE/chi_variables/node_seed_iid.py"
 run "node_ratio_normality" "$PY" "$CODE/chi_variables/node_ratio_normality.py"
 run "distribution_histograms" "$PY" "$CODE/chi_variables/distribution_histograms.py"
 run "factor_violins" "$PY" "$CODE/chi_variables/factor_violins.py"
-run "central_profiles" "$PY" "$CODE/chi_variables/central_profiles.py"
-run "geomean_relative" "$PY" "$CODE/chi_variables/geomean_relative.py"
-run "geomean_factor_cross" "$PY" "$CODE/chi_variables/geomean_factor_cross.py"
-run "variability_plots" "$PY" "$CODE/chi_variables/variability_plots.py"
-run "variance_heatmaps" "$PY" "$CODE/chi_variables/variance_heatmaps.py"
+run "central_f0_samples" "$PY" "$CODE/chi_variables/central_f0_samples.py"
 run "variance_factor_effects" "$PY" "$CODE/chi_variables/variance_factor_effects.py"
+run "factor_effect_shares" "$PY" "$CODE/chi_variables/factor_effect_shares.py"
+run "f0_resolution" "$PY" "$CODE/chi_variables/f0_resolution.py"
 
-# 4. Spatial
-run "spatial_acf" "$PY" "$CODE/chi_spatial/spatial_acf.py"
-run "plot_spatial_acf" "$PY" "$CODE/chi_spatial/plot_spatial_acf.py"
-run "spatial_coherence" "$PY" "$CODE/chi_spatial/spatial_coherence.py"
-run "literature_coherence" "$PY" "$CODE/chi_spatial/literature_coherence.py"
-
-# 5. OLS
+# 3. OLS references (spatial_in_ols writes neff_by_cell used by the footprint / n_eff check)
 run "stage1_mean_ols" "$PY" "$CODE/chi_ols/stage1_mean_ols.py"
-run "r2_ceiling" "$PY" "$CODE/chi_ols/r2_ceiling.py"
 run "naive_vs_hetero" "$PY" "$CODE/chi_ols/naive_vs_hetero.py"
 run "spatial_in_ols" "$PY" "$CODE/chi_ols/spatial_in_ols.py"
 
-# 6. QBM — skip retrain if pickles exist
-if [[ "${FORCE_RETRAIN:-0}" == "1" ]] || ! have_models "$BOX_FIG/chi_qbm/models" 20; then
-  run "train_qbm" "$PY" "$CODE/chi_qbm/train_qbm.py"
+# 4. Paper 1 — hierarchical NGBoost (μ, log σ_μ on seed means; m, v on ln s_W; s_B appendix)
+if [[ "${FORCE_RETRAIN:-0}" == "1" ]] || ! have_models "$BOX_FIG/chi_ngboost/seed_mean/models" 5; then
+  run "train_seed_mean" "$PY" "$CODE/chi_ngboost/train_seed_mean.py"
 else
-  skip "train_qbm" "models already on Box; FORCE_RETRAIN=1 to redo"
+  skip "train_seed_mean" "models on Box; FORCE_RETRAIN=1 to redo"
 fi
-run "spatial_ols_qbm" "$PY" "$CODE/chi_qbm/spatial_ols.py"
-run "compare_models" "$PY" "$CODE/chi_qbm/compare_models.py"
-
-# 7. NGBoost — between-seed / within-seed models for figures; pooled node_z model
-#    only for chi_joint / chi_sr / Sobol / surfaces. Skip retrain if pickles exist.
 if [[ "${FORCE_RETRAIN:-0}" == "1" ]] \
-  || ! have_models "$BOX_FIG/chi_ngboost/between/models" 5 \
-  || ! have_models "$BOX_FIG/chi_ngboost/within/models" 5; then
-  run "train_ngboost" "$PY" "$CODE/chi_ngboost/train_ngboost.py" --partition all
-else
-  skip "train_ngboost" "partition models already on Box; FORCE_RETRAIN=1 to redo"
-fi
-if [[ "${FORCE_RETRAIN:-0}" == "1" ]] || ! have_models "$BOX_FIG/chi_ngboost/models" 5; then
-  run "train_ngboost_pooled" "$PY" "$CODE/chi_ngboost/train_ngboost.py" --partition pooled
-else
-  skip "train_ngboost_pooled" "models already on Box; FORCE_RETRAIN=1 to redo"
-fi
-run "evaluate_ngboost" "$PY" "$CODE/chi_ngboost/evaluate_ngboost.py"
-run "export_surfaces" "$PY" "$CODE/chi_ngboost/export_surfaces.py"
-run "calibration_crps_pit" "$PY" "$CODE/chi_ngboost/calibration_crps_pit.py"
-run "exceedance_friedman" "$PY" "$CODE/chi_ngboost/exceedance_friedman.py"
-# Spread models over all replicates (s_W over all seeds, s_B over all nodes).
-if [[ "${FORCE_RETRAIN:-0}" == "1" ]] \
-  || ! have_models "$BOX_FIG/chi_ngboost/spread/within/models" 6 \
+  || ! have_models "$BOX_FIG/chi_ngboost/spread/within/models" 4 \
   || ! have_models "$BOX_FIG/chi_ngboost/spread/between/models" 5; then
   run "train_spread" "$PY" "$CODE/chi_ngboost/train_spread.py"
 else
-  skip "train_spread" "spread models already on Box; FORCE_RETRAIN=1 to redo"
+  skip "train_spread" "models on Box; FORCE_RETRAIN=1 to redo"
 fi
-run "node_robustness" "$PY" "$CODE/chi_ngboost/node_robustness.py"
-run "spread_figures" "$PY" "$CODE/chi_ngboost/spread_figures.py"
+run "calibration_crps_pit" "$PY" "$CODE/chi_ngboost/calibration_crps_pit.py"
+run "tail_rates" "$PY" "$CODE/chi_ngboost/tail_rates.py"
+run "leave_cell_out" "$PY" "$CODE/chi_ngboost/leave_cell_out.py"
+run "ceiling_heldout" "$PY" "$CODE/chi_ols/ceiling_heldout.py"
+run "variance_reconcile" "$PY" "$CODE/chi_ngboost/variance_reconcile.py"
 
-# 8. SHAP / ALE
+# 5. Paper 1 — SHAP / ALE on the three heads (no interaction / 2D ALE figures)
 run "shap_ngboost" "$PY" "$CODE/chi_shap/shap_ngboost.py"
 run "shap_beeswarm" "$PY" "$CODE/chi_shap/shap_beeswarm.py"
 run "ale_effects" "$PY" "$CODE/chi_shap/ale_effects.py"
+run "ale_central" "$PY" "$CODE/chi_shap/ale_central.py"
 run "ale_dispersion" "$PY" "$CODE/chi_shap/ale_dispersion.py"
-run "ale_2d" "$PY" "$CODE/chi_shap/ale_2d.py"
-run "shap_median_vs_tail" "$PY" "$CODE/chi_shap/shap_median_vs_tail.py"
-run "plot_interactions" "$PY" "$CODE/chi_shap/plot_interactions.py"
+run "ale_variability" "$PY" "$CODE/chi_shap/ale_variability.py"
 run "spread_effects" "$PY" "$CODE/chi_shap/spread_effects.py"
 
-# 9. SR optional
+# 6. Paper 2 — spatial structure
+run "spatial_acf" "$PY" "$CODE/chi_spatial/spatial_acf.py"
+run "plot_spatial_acf" "$PY" "$CODE/chi_spatial/plot_spatial_acf.py"
+run "spatial_coherence" "$PY" "$CODE/chi_spatial/spatial_coherence.py"
+run "hole_sign_check" "$PY" "$CODE/chi_spatial/hole_sign_check.py"
+run "kernel_collapse" "$PY" "$CODE/chi_spatial/kernel_collapse.py"
+run "lagged_coherency" "$PY" "$CODE/chi_spatial/lagged_coherency.py"
+run "differential_amplification" "$PY" "$CODE/chi_spatial/differential_amplification.py"
+run "wide_domain_hole" "$PY" "$CODE/chi_spatial/wide_domain_hole.py"
+
+# 7. Legacy pooled NGBoost, Sobol and symbolic regression (not in either paper)
 if [[ "${RUN_SR:-0}" == "1" ]]; then
-  # SR shortlist: legacy pooled QBM vs pooled NGBoost SHAP (not a manuscript figure)
+  if [[ "${FORCE_RETRAIN:-0}" == "1" ]] || ! have_models "$BOX_FIG/chi_ngboost/models" 5; then
+    run "train_ngboost_pooled" "$PY" "$CODE/chi_ngboost/train_ngboost.py" --partition pooled
+  fi
+  run "export_surfaces" "$PY" "$CODE/chi_ngboost/export_surfaces.py"
+  run "sobol_analysis" "$PY" "$CODE/chi_ngboost/sobol_analysis.py"
   run "shap_qbm" "$PY" "$CODE/chi_shap/shap_qbm.py"
   run "shap_compare" "$PY" "$CODE/chi_shap/shap_compare.py"
   run "train_sr" "$PY" "$CODE/chi_sr/train_sr.py"
   run "evaluate_sr" "$PY" "$CODE/chi_sr/evaluate_sr.py"
 else
-  skip "chi_sr" "set RUN_SR=1 to enable"
+  skip "legacy_pooled_sr" "set RUN_SR=1 to enable"
 fi
 
-# 10. Manuscript figures
+# 8. Manuscript figures
 run "model_scheme" "$PY" figures/model_scheme.py
 run "vs_rh_realizations" "$PY" figures/vs_rh_realizations.py
-run "field_stat_recovery" "$PY" figures/field_stat_recovery.py
 run "ricker_wave" "$PY" figures/descriptions/ricker_wave.py
 
-# 11. Manuscript LaTeX table fragments
+# 9. Manuscript tables (Paper 1 + Paper 2) and ARTIFACT_MAP.md, all from the outputs above
 run "export_tables" "$PY" manuscript/export_tables.py
 
 echo ""

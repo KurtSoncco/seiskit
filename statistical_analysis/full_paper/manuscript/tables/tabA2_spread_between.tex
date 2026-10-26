@@ -1,0 +1,14 @@
+\begin{table*}[!ht]
+\caption{Appendix: NGBoost model of the between-seed spread at a node, $\log\sigma_{\mathrm{nodes},i}$ (SD of $\log\chi_{ij}$ over seeds at node $i$; all nodes, held-out node blocks), and the most important factor by exact SHAP for its location and log-scale heads.\label{tab:spread_between}}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lcccccc@{}}
+\toprule
+Metric & $R^2$ & CRPS & PIT KS & PI90 & Top factor $\mathrm{E}[\log\sigma_{\mathrm{nodes},i}]$ & Top factor $\log\mathrm{SD}[\log\sigma_{\mathrm{nodes},i}]$ \\
+\midrule
+$f_0^N$ & 0.989 & 0.047 & 0.037 & 0.895 & $CoV$ & $H$ \\
+$\lvert TF\rvert_0^N$ & 0.979 & 0.044 & 0.085 & 0.816 & $V_{s1}$ & $H$ \\
+$PGA^N$ & 0.983 & 0.047 & 0.023 & 0.882 & $CoV$ & $V_{s1}$ \\
+$SA^N$ & 0.985 & 0.047 & 0.015 & 0.895 & $CoV$ & $H$ \\
+$I_a^N$ & 0.977 & 0.049 & 0.073 & 0.862 & $CoV$ & $V_{s1}$ \\
+\bottomrule
+\end{tabular*}
+\end{table*}

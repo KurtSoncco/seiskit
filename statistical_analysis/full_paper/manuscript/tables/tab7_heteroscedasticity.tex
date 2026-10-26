@@ -1,0 +1,14 @@
+\begin{table*}[!ht]
+\caption{Heteroscedasticity diagnostics on $\log\chi$ over 243 design cells. Gate-pass columns give the percentage of cells in which the median-centered Levene test did not reject equal variance at $\alpha=0.05$ across nodes or seeds. The seed SD ratio is the within-cell ratio of the largest to smallest seed-level spatial standard deviation (median over cells). The dominant factor has the largest $\eta^2$ for cell-level standard deviation; its Levene test rejects equal dispersion for every metric shown. Neighboring nodes are spatially correlated, so node-level tests are interpreted descriptively.\label{tab:heteroscedasticity}}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lccccc@{}}
+\toprule
+Metric & Node gate pass (\%) & Seed gate pass (\%) & Median seed SD ratio & Dominant factor & $\eta^2$ \\
+\midrule
+$f_0^N$ & 96.3 & 0.0 & 37.55 & $H$ & 0.263 \\
+$\lvert TF\rvert_0^N$ & 93.0 & 0.0 & 18.98 & $V_{s1}$ & 0.354 \\
+$PGA^N$ & 91.8 & 0.0 & 5.02 & $CoV$ & 0.381 \\
+$SA^N$ & 83.5 & 0.0 & 6.48 & $a_{hv}$ & 0.355 \\
+$I_a^N$ & 93.0 & 0.0 & 5.05 & $CoV$ & 0.412 \\
+\bottomrule
+\end{tabular*}
+\end{table*}

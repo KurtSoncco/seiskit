@@ -1,0 +1,31 @@
+\begin{table*}[!ht]
+\caption{Reconciliation of the heads with the decomposition, per design cell. $m$ and $v$ are the location and scale heads of the $\log\sigma_{\mathrm{within},j}$ model, so $\sigma_{\mathrm{within}}^2=\mathrm{E}[\sigma_{\mathrm{within},j}^2]=e^{2m+2v^2}$; dropping $v$ ($e^{2m}$) underestimates $\sigma_{\mathrm{within}}^2$. Range: 5--95\% over cells (last block: interquartile range and log correlation). The last block shows that $\sigma^2/n_{\mathrm{eff}}^{\mathrm{ACF}}$ is far below $\sigma_{\mathrm{between}}^2$: the ACF-based $n_{\mathrm{eff}}$ does not predict the seed-mean noise.\label{tab:reconcile}}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}llccc@{}}
+\toprule
+Metric & Model vs data & Median ratio & Range & $R^2$ / corr (log) \\
+\midrule
+$f_0^N$ & $\hat\sigma_{\mathrm{between}}^2$ vs $\sigma_{\mathrm{between}}^2$ & 1.026 & [0.72, 1.47] & 0.974 \\
+$\lvert TF\rvert_0^N$ & $\hat\sigma_{\mathrm{between}}^2$ vs $\sigma_{\mathrm{between}}^2$ & 1.001 & [0.85, 1.32] & 0.986 \\
+$PGA^N$ & $\hat\sigma_{\mathrm{between}}^2$ vs $\sigma_{\mathrm{between}}^2$ & 1.072 & [0.74, 2.14] & 0.924 \\
+$SA^N$ & $\hat\sigma_{\mathrm{between}}^2$ vs $\sigma_{\mathrm{between}}^2$ & 1.168 & [0.74, 2.95] & 0.867 \\
+$I_a^N$ & $\hat\sigma_{\mathrm{between}}^2$ vs $\sigma_{\mathrm{between}}^2$ & 1.000 & [0.79, 1.65] & 0.963 \\
+$\lvert TF\rvert_0^N$ & $e^{2m+2v^2}$ vs $\sigma_{\mathrm{within}}^2$ & 1.077 & [0.78, 1.56] & 0.989 \\
+$PGA^N$ & $e^{2m+2v^2}$ vs $\sigma_{\mathrm{within}}^2$ & 1.039 & [0.85, 1.29] & 0.990 \\
+$SA^N$ & $e^{2m+2v^2}$ vs $\sigma_{\mathrm{within}}^2$ & 1.081 & [0.93, 1.30] & 0.992 \\
+$I_a^N$ & $e^{2m+2v^2}$ vs $\sigma_{\mathrm{within}}^2$ & 1.068 & [0.90, 1.24] & 0.989 \\
+$\lvert TF\rvert_0^N$ & $e^{2m}$ vs $\sigma_{\mathrm{within}}^2$ & 0.577 & [0.31, 0.98] & 0.922 \\
+$PGA^N$ & $e^{2m}$ vs $\sigma_{\mathrm{within}}^2$ & 0.819 & [0.62, 1.02] & 0.965 \\
+$SA^N$ & $e^{2m}$ vs $\sigma_{\mathrm{within}}^2$ & 0.793 & [0.61, 0.96] & 0.962 \\
+$I_a^N$ & $e^{2m}$ vs $\sigma_{\mathrm{within}}^2$ & 0.839 & [0.66, 1.03] & 0.958 \\
+$\lvert TF\rvert_0^N$ & $\hat\sigma_{\mathrm{between}}^2+e^{2m+2v^2}$ vs $\sigma^2$ & 1.017 & [0.84, 1.32] & 0.981 \\
+$PGA^N$ & $\hat\sigma_{\mathrm{between}}^2+e^{2m+2v^2}$ vs $\sigma^2$ & 1.033 & [0.86, 1.29] & 0.987 \\
+$SA^N$ & $\hat\sigma_{\mathrm{between}}^2+e^{2m+2v^2}$ vs $\sigma^2$ & 1.097 & [0.91, 1.53] & 0.977 \\
+$I_a^N$ & $\hat\sigma_{\mathrm{between}}^2+e^{2m+2v^2}$ vs $\sigma^2$ & 1.044 & [0.90, 1.27] & 0.989 \\
+$f_0^N$ & $\sigma^2/n_{\mathrm{eff}}^{\mathrm{ACF}}$ vs $\sigma_{\mathrm{between}}^2$ & 0.118 & [0.08, 0.21] & 0.961 \\
+$\lvert TF\rvert_0^N$ & $\sigma^2/n_{\mathrm{eff}}^{\mathrm{ACF}}$ vs $\sigma_{\mathrm{between}}^2$ & 0.135 & [0.12, 0.31] & 0.847 \\
+$PGA^N$ & $\sigma^2/n_{\mathrm{eff}}^{\mathrm{ACF}}$ vs $\sigma_{\mathrm{between}}^2$ & 0.399 & [0.27, 0.63] & 0.918 \\
+$SA^N$ & $\sigma^2/n_{\mathrm{eff}}^{\mathrm{ACF}}$ vs $\sigma_{\mathrm{between}}^2$ & 0.348 & [0.22, 0.68] & 0.882 \\
+$I_a^N$ & $\sigma^2/n_{\mathrm{eff}}^{\mathrm{ACF}}$ vs $\sigma_{\mathrm{between}}^2$ & 0.424 & [0.31, 0.68] & 0.906 \\
+\bottomrule
+\end{tabular*}
+\end{table*}

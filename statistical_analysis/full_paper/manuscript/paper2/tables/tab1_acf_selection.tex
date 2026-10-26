@@ -1,0 +1,14 @@
+\begin{table*}[!ht]
+\caption{Per-cell kernel selection for the within-seed demeaned ACF of $Y=\ln\chi$ (lags $\le$ 100~m, 243 cells). Counts of cells where each family has the lowest AIC / BIC; $\Delta$BIC: CosWM minus the better two-parameter family (negative favours CosWM). $h_{95}$ from the BIC-best family. The demeaned ACF is biased negative at long lags on a finite array (Table~\ref{tab:hole_sign}), which favours the oscillating CosWM form.\label{tab:acf_selection}}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lcccccc@{}}
+\toprule
+Metric & AIC best (Exp/Gauss/CosWM) & BIC best & Median $\Delta$BIC & $R^2$ Exp & $R^2$ CosWM & Median $h_{95}$ (m) \\
+\midrule
+$f_0^N$ & 1.0/3.0/239.0 & 1.0/3.0/239.0 & -181 & 0.710 & 0.995 & 49.5 \\
+$\lvert TF\rvert_0^N$ & 0.0/0.0/243.0 & 0.0/0.0/243.0 & -234 & 0.697 & 0.999 & 54.0 \\
+$PGA^N$ & 0.0/0.0/243.0 & 0.0/1.0/242.0 & -168 & 0.618 & 0.992 & 34.5 \\
+$SA^N$ & 0.0/0.0/243.0 & 0.0/0.0/243.0 & -256 & 0.590 & 0.998 & 39.5 \\
+$I_a^N$ & 0.0/0.0/243.0 & 0.0/0.0/243.0 & -182 & 0.611 & 0.992 & 36.5 \\
+\bottomrule
+\end{tabular*}
+\end{table*}

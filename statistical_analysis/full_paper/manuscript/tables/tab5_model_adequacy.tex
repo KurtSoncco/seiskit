@@ -1,29 +1,18 @@
 \begin{table*}[!ht]
-\caption{NGBoost adequacy: holdout $R^2$ of $\mu$ relative to the same-scope reliability ceiling, CRPS, PIT Kolmogorov--Smirnov statistic, and nominal 90\% prediction-interval coverage. Between-seed: $Y=\ln\chi$ at the center node, seed-grouped holdout. Within-seed (seed 1): $Y$ for a single realization, holdout of contiguous node blocks (supplementary example). Spread $s_W$: $\ln s_W$ per (cell, seed) over all seeds, held-out seeds; $f_0$ uses a two-part model and its $R^2$/PI90 refer to nonzero spreads. Spread $s_B$: $\ln s_B$ per (cell, node) over all nodes, held-out node blocks. Spread ceilings use the seeds (resp.\ nodes) as replicates.\label{tab:model_adequacy}}
-\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lccccccc@{}}
+\caption{Adequacy of the hierarchical NGBoost models. Columns 3--8: held-out seeds (25 of $N_{\mathrm{seeds}}=100$ per cell); $P(<q_{05})$ and $P(>q_{95})$ are the one-sided empirical exceedance rates of the predicted 5\% and 95\% Normal quantiles (nominal 0.05 each; Wilson 95\% intervals). LCO: leave-cell-out (five folds of whole design cells); cell-level $R^2$ of the location head and of the log-scale head for NGBoost / additive one-hot OLS on the same folds.\label{tab:model_adequacy}}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}llcccccccc@{}}
 \toprule
-Metric & Model & $R^2_{\mathrm{ceiling}}$ & $R^2$ NGBoost & Eff. & CRPS & PIT KS & PI90 cov. \\
+Metric & Target & $R^2$ & CRPS & PIT KS & PI90 & $P(<q_{05})$ & $P(>q_{95})$ & LCO loc. & LCO log-scale \\
 \midrule
-$f_0^N$ & Between-seed & 0.234 & 0.198 & 0.846 & 0.034 & 0.053 & 0.869 \\
-$\lvert TF\rvert_0^N$ & Between-seed & 0.403 & 0.344 & 0.854 & 0.353 & 0.074 & 0.895 \\
-$PGA^N$ & Between-seed & 0.663 & 0.681 & 1.027 & 0.087 & 0.109 & 0.907 \\
-$SA^N$ & Between-seed & 0.369 & 0.382 & 1.035 & 0.085 & 0.130 & 0.931 \\
-$I_a^N$ & Between-seed & 0.760 & 0.767 & 1.009 & 0.191 & 0.102 & 0.909 \\
-$f_0^N$ & Within-seed (seed 1) & 0.426 & 0.391 & 0.918 & 0.026 & 0.078 & 0.958 \\
-$\lvert TF\rvert_0^N$ & Within-seed (seed 1) & 0.660 & 0.541 & 0.820 & 0.246 & 0.087 & 0.848 \\
-$PGA^N$ & Within-seed (seed 1) & 0.730 & 0.765 & 1.048 & 0.072 & 0.174 & 0.940 \\
-$SA^N$ & Within-seed (seed 1) & 0.423 & 0.414 & 0.980 & 0.075 & 0.076 & 0.942 \\
-$I_a^N$ & Within-seed (seed 1) & 0.804 & 0.830 & 1.032 & 0.165 & 0.179 & 0.939 \\
-$f_0^N$ & Spread $s_W$ (all seeds) & 0.721 & 0.701 & 0.973 & 0.461 & 0.047 & 0.916 \\
-$\lvert TF\rvert_0^N$ & Spread $s_W$ (all seeds) & 0.835 & 0.807 & 0.966 & 0.343 & 0.058 & 0.876 \\
-$PGA^N$ & Spread $s_W$ (all seeds) & 0.819 & 0.826 & 1.009 & 0.178 & 0.051 & 0.932 \\
-$SA^N$ & Spread $s_W$ (all seeds) & 0.791 & 0.801 & 1.013 & 0.206 & 0.041 & 0.927 \\
-$I_a^N$ & Spread $s_W$ (all seeds) & 0.759 & 0.779 & 1.026 & 0.173 & 0.037 & 0.927 \\
-$f_0^N$ & Spread $s_B$ (all nodes) & 0.997 & 0.989 & 0.992 & 0.048 & 0.036 & 0.903 \\
-$\lvert TF\rvert_0^N$ & Spread $s_B$ (all nodes) & 0.991 & 0.979 & 0.988 & 0.044 & 0.085 & 0.816 \\
-$PGA^N$ & Spread $s_B$ (all nodes) & 0.991 & 0.972 & 0.981 & 0.060 & 0.024 & 0.914 \\
-$SA^N$ & Spread $s_B$ (all nodes) & 0.992 & 0.985 & 0.993 & 0.047 & 0.015 & 0.895 \\
-$I_a^N$ & Spread $s_B$ (all nodes) & 0.988 & 0.977 & 0.988 & 0.049 & 0.073 & 0.862 \\
+$f_0^N$ & $\mu_{\mathrm{seeds},j}$ & 0.346 & 0.025 & 0.060 & 0.855 & 0.055 [0.050, 0.061] & 0.089 [0.082, 0.097] & 0.984 / 0.813 & 0.969 / 0.931 \\
+$\lvert TF\rvert_0^N$ & $\mu_{\mathrm{seeds},j}$ & 0.559 & 0.249 & 0.036 & 0.886 & 0.032 [0.028, 0.036] & 0.083 [0.076, 0.090] & 0.996 / 0.977 & 0.979 / 0.857 \\
+$PGA^N$ & $\mu_{\mathrm{seeds},j}$ & 0.918 & 0.038 & 0.050 & 0.879 & 0.063 [0.057, 0.069] & 0.058 [0.052, 0.064] & 0.984 / 0.725 & 0.836 / 0.743 \\
+$SA^N$ & $\mu_{\mathrm{seeds},j}$ & 0.741 & 0.040 & 0.059 & 0.907 & 0.050 [0.045, 0.056] & 0.043 [0.038, 0.048] & 0.941 / 0.769 & 0.777 / 0.824 \\
+$I_a^N$ & $\mu_{\mathrm{seeds},j}$ & 0.943 & 0.084 & 0.069 & 0.877 & 0.062 [0.056, 0.068] & 0.061 [0.056, 0.068] & 0.996 / 0.860 & 0.919 / 0.813 \\
+$\lvert TF\rvert_0^N$ & $\log\sigma_{\mathrm{within},j}$ & 0.808 & 0.342 & 0.060 & 0.877 & 0.069 [0.063, 0.075] & 0.054 [0.049, 0.060] & 0.992 / 0.942 & 0.889 / 0.680 \\
+$PGA^N$ & $\log\sigma_{\mathrm{within},j}$ & 0.829 & 0.176 & 0.050 & 0.932 & 0.040 [0.036, 0.045] & 0.028 [0.024, 0.033] & 0.976 / 0.865 & 0.866 / 0.774 \\
+$SA^N$ & $\log\sigma_{\mathrm{within},j}$ & 0.803 & 0.205 & 0.042 & 0.925 & 0.060 [0.054, 0.066] & 0.015 [0.012, 0.018] & 0.987 / 0.916 & 0.890 / 0.720 \\
+$I_a^N$ & $\log\sigma_{\mathrm{within},j}$ & 0.779 & 0.173 & 0.037 & 0.927 & 0.056 [0.050, 0.062] & 0.017 [0.014, 0.021] & 0.989 / 0.895 & 0.896 / 0.864 \\
 \bottomrule
 \end{tabular*}
 \end{table*}

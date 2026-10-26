@@ -1,18 +1,41 @@
-"""Export LaTeX table fragments Tables 2–6 + ARTIFACT_MAP.md.
+"""Export every manuscript table from the analysis outputs (single source) + ARTIFACT_MAP.md.
 
-Reads existing Box CSVs / summaries under complete/full_paper/figures and
-writes manuscript-ready ``.tex`` fragments to
-``statistical_analysis/full_paper/manuscript/tables/``.
+Each table reads only the CSVs written by the scripts that compute its
+numbers; nothing is typed in by hand except the column headers, captions and
+the editable mechanism column of the synthesis table.
+
+Paper 1 (hierarchical NGBoost; ``manuscript/tables/``)
+
+- ``tab2_ceiling_heldout``  ← ``chi_ols/ceiling_heldout/ceiling_heldout.csv``
+- ``tab3_footprint``        ← ``chi_ngboost/variance_reconcile/footprint_summary.csv``
+- ``tab4_f0_resolution``    ← ``chi_variables/f0_resolution/``
+- ``tab5_model_adequacy``   ← ``chi_ngboost/{seed_mean,spread/within}/holdout_metrics.csv``,
+  ``chi_ngboost/leave_cell_out/leave_cell_out.csv``
+- ``tab6_synthesis``        ← ``chi_shap/shap_heads/shap_importance.csv``,
+  ``chi_shap/ale_effects/ale_effect_range.csv``
+- ``tab7_heteroscedasticity`` ← ``chi_variables/metric_heteroscedasticity/``
+- ``tabA1_reconcile``       ← ``chi_ngboost/variance_reconcile/reconcile_summary.csv``,
+  ``chi_ols/ceiling_heldout/neff_check_summary.csv``
+- ``tabA2_spread_between``  ← ``chi_ngboost/spread/between/holdout_metrics.csv``,
+  ``chi_shap/spread_effects/spread_between_shap_importance.csv``
+
+Paper 2 (spatial structure; ``manuscript/paper2/tables/``)
+
+- ``tab1_acf_selection``    ← ``chi_spatial/kernel_collapse/{model_selection,collapse_fit}.csv``
+- ``tab2_hole_sign``        ← ``chi_spatial/hole_sign_check/hole_sign_summary.csv``
+- ``tab3_kernel_model``     ← ``chi_spatial/kernel_collapse/{collapse_fit,kernel_coefficient_fit}.csv``
+- ``tab4_coherency``        ← ``chi_spatial/lagged_coherency/lagged_coherency_summary.csv``
+- ``tab5_differential``     ← ``chi_spatial/differential_amplification/differential_quantiles.csv``
 """
 
 from __future__ import annotations
 
 import sys
 from pathlib import Path
+from typing import cast
 
 import numpy as np
 import pandas as pd
-from scipy import stats
 
 _FULL = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_FULL))
@@ -22,24 +45,27 @@ from config import BOX_ROOT, METRICS  # noqa: E402
 FIG = BOX_ROOT / "full_paper" / "figures"
 OUT = _FULL / "manuscript"
 TABLES = OUT / "tables"
-
-MECHANISM = {
-    "Vs1": "Anchors 1D impedance / $f_0=V_{s1}/4H$; dominates median location shifts",
-    "Height": "Sets resonant period with $V_{s1}$; baseline site-period normalization",
-    "CoV": "Drives wave-phase randomization, within-seed variance, and upper-tail spread",
-    "rH": "Sets interference scale; controls coherence decay and $r_h\\times CoV$ coupling",
-    "aHV": "Directional focusing; modulates between- vs within-realization variance ratio",
+TABLES2 = OUT / "paper2" / "tables"
+FACTORS = ["Vs1", "Height", "CoV", "rH", "aHV"]
+FACTOR_TEX = {
+    "Vs1": r"$V_{s1}$",
+    "Height": r"$H$",
+    "CoV": r"$CoV$",
+    "rH": r"$r_h$",
+    "aHV": r"$a_{hv}$",
 }
-
-
-def _tex_escape(s: str) -> str:
-    return (
-        str(s)
-        .replace("\\", "\\textbackslash{}")
-        .replace("&", "\\&")
-        .replace("%", "\\%")
-        .replace("_", "\\_")
-    )
+HEAD_TEX = {
+    "mu": r"$\mu$",
+    "sigma_between": r"$\sigma_{\mathrm{between}}$",
+    "sigma_within": r"$\sigma_{\mathrm{within}}$",
+}
+MECHANISM = {
+    "Vs1": r"Impedance contrast and $f_0=V_{s1}/4H$; sets the site-average amplification",
+    "Height": r"Resonant period with $V_{s1}$; site-average and $\lvert TF\rvert$ dispersion",
+    "CoV": r"Scattering strength; main driver of both dispersions $\sigma_{\mathrm{between}}$ and $\sigma_{\mathrm{within}}$",
+    "rH": r"Correlation scale of the field; raises $\sigma_{\mathrm{between}}$ (fewer independent patches in the footprint)",
+    "aHV": r"Anisotropy; layered fields ($a_{hv}$ large) reduce within-seed dispersion",
+}
 
 
 def _metric_tex(m: str) -> str:
@@ -47,377 +73,729 @@ def _metric_tex(m: str) -> str:
         "f_ratio": r"$f_0^N$",
         "abs_TF_ratio": r"$\lvert TF\rvert_0^N$",
         "PGA_ratio": r"$PGA^N$",
-        "PSA_ratio": r"$SA^N$",  # HDF5 column; paper nomenclature is SA
+        "PSA_ratio": r"$SA^N$",
         "Ia_ratio": r"$I_a^N$",
-    }.get(m, _tex_escape(m))
+    }[m]
 
 
-def _booktabs(header: list[str], rows: list[list[str]], caption: str, label: str) -> str:
-    ncol = len(header)
+def _booktabs(
+    header: list[str], rows: list[list[str]], caption: str, label: str, align: str | None = None
+) -> str:
+    align = align or ("l" + "c" * (len(header) - 1))
     lines = [
         r"\begin{table*}[!ht]",
         rf"\caption{{{caption}\label{{{label}}}}}",
-        r"\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}" + ("l" + "c" * (ncol - 1)) + r"@{}}",
+        r"\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}" + align + r"@{}}",
         r"\toprule",
         " & ".join(header) + r" \\",
         r"\midrule",
+        *[" & ".join(r) + r" \\" for r in rows],
+        r"\bottomrule",
+        r"\end{tabular*}",
+        r"\end{table*}",
+        "",
     ]
-    for row in rows:
-        lines.append(" & ".join(row) + r" \\")
-    lines.extend(
+    return "\n".join(lines)
+
+
+def _ci(x: float, lo: float, hi: float, spec: str = ".3f") -> str:
+    return f"{x:{spec}} [{lo:{spec}}, {hi:{spec}}]"
+
+
+def _write(path: Path, tex: str, csv: pd.DataFrame | None = None) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(tex, encoding="utf-8")
+    if csv is not None:
+        csv.to_csv(path.with_suffix(".csv"), index=False)
+    return path
+
+
+# ---------------------------------------------------------------------------
+# Paper 1
+# ---------------------------------------------------------------------------
+def table2_ceiling() -> Path:
+    c = pd.read_csv(FIG / "chi_ols" / "ceiling_heldout" / "ceiling_heldout.csv")
+    groups = (
+        (
+            "seed_mean",
+            r"Seed-mean model, target $\mu_{\mathrm{seeds},j}$, ceiling noise $\sigma_{\mathrm{between}}^2$",
+        ),
+        (
+            "ln_s_W",
+            r"Within-seed model, target $\log\sigma_{\mathrm{within},j}$, "
+            r"ceiling noise $=$ seed-to-seed variance of $\log\sigma_{\mathrm{within},j}$",
+        ),
+    )
+    body: list[str] = []
+    for i, (claim, banner) in enumerate(groups):
+        if i:
+            body.append(r"\midrule")
+        body.append(r"\multicolumn{4}{@{}l}{" + banner + r"} \\")
+        for m in METRICS:
+            r = c[(c["claim"] == claim) & (c["metric"] == m)]
+            if r.empty:
+                cells = [_metric_tex(m), "—", "—", "—"]
+            else:
+                row = r.iloc[0]
+                cells = [
+                    _metric_tex(m),
+                    _ci(row["r2"], row["r2_lo"], row["r2_hi"]),
+                    _ci(row["ceiling"], row["ceiling_lo"], row["ceiling_hi"]),
+                    _ci(row["efficiency"], row["efficiency_lo"], row["efficiency_hi"]),
+                ]
+            body.append(" & ".join(cells) + r" \\")
+    caption = (
+        r"Held-out $R^2$ of the two NGBoost location heads on the same held-out seeds. "
+        r"Seed-mean model: target $\mu_{\mathrm{seeds},j}$, the spatial average of $\log\chi_{ij}$; "
+        r"the ceiling noise is $\sigma_{\mathrm{between}}^2$. Within-seed model: target "
+        r"$\log\sigma_{\mathrm{within},j}$; the ceiling noise is the seed-to-seed variance of that "
+        r"log standard deviation. $R^2_{\mathrm{ceiling}}$ predicts every held-out seed by the true "
+        r"average of its design cell. Efficiency $=R^2/R^2_{\mathrm{ceiling}}$. Brackets: 95\% "
+        r"seed-bootstrap intervals (1000 resamples, bias-shifted percentiles). The scale heads "
+        r"$\sigma_{\mathrm{between}}(\boldsymbol\theta)$ and $v(\boldsymbol\theta)$ are not scored here. "
+        r"For $f_0^N$, $\sigma_{\mathrm{within},j}$ is computed from the parabolic sub-bin peak, "
+        r"because the bin-picked value is often zero (Table~\ref{tab:f0_resolution}); at "
+        r"$H=50$ and $100\,\mathrm{m}$ that spread is below one frequency bin."
+    )
+    tex = "\n".join(
         [
+            r"\begin{table*}[!ht]",
+            rf"\caption{{{caption}\label{{tab:ceiling_heldout}}}}",
+            r"\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lccc@{}}",
+            r"\toprule",
+            r"Metric & $R^2$ NGBoost & $R^2_{\mathrm{ceiling}}$ & Efficiency \\",
+            r"\midrule",
+            *body,
             r"\bottomrule",
             r"\end{tabular*}",
             r"\end{table*}",
             "",
         ]
     )
-    return "\n".join(lines)
+    claims = [claim for claim, _ in groups]
+    return _write(TABLES / "tab2_ceiling_heldout.tex", tex, c[c["claim"].isin(claims)])
 
 
-PARTITIONS = ("between", "within")
-PARTITION_TEX = {"between": "Between-seed", "within": "Within-seed (seed 1)"}
-SPREAD_KINDS = ("within", "between")
-SPREAD_TEX = {"within": r"Spread $s_W$ (all seeds)", "between": r"Spread $s_B$ (all nodes)"}
+def table3_footprint() -> Path:
+    f = pd.read_csv(FIG / "chi_ngboost" / "variance_reconcile" / "footprint_summary.csv").set_index(
+        "metric"
+    )
 
+    def iqr(m: str, col: str, spec: str = ".3f") -> str:
+        r = f.loc[m]
+        return f"{r[col + '_median']:{spec}} ({r[col + '_q25']:{spec}}–{r[col + '_q75']:{spec}})"
 
-def export_table2() -> Path:
-    ceil = pd.read_csv(FIG / "chi_ols" / "r2_ceiling" / "reliability_ceiling.csv")
-    by_scope = {p: ceil[ceil["scope"] == p].set_index("metric") for p in PARTITIONS}
-    rows = []
-    for m in METRICS:
-        row = [_metric_tex(m)]
-        for p in PARTITIONS:
-            r = by_scope[p].loc[m]
-            row += [
-                f"{r['reliability_ceiling']:.3f}",
-                f"{r['reliability_ceiling_bc']:.3f}",
-                f"{r['frac_noise']:.3f}",
-            ]
-        rows.append(row)
+    rows = [
+        [
+            _metric_tex(m),
+            iqr(m, "sigma_total"),
+            iqr(m, "s_W_rms"),
+            iqr(m, "sigma_mu"),
+            iqr(m, "frac_mu", ".2f"),
+            iqr(m, "n_eff_acf", ".1f"),
+            iqr(m, "n_eff_ens", ".1f"),
+        ]
+        for m in METRICS
+    ]
     tex = _booktabs(
         [
             "Metric",
-            r"$R^2_{\mathrm{ceil}}$ (B)",
-            r"$R^2_{\mathrm{ceil,bc}}$ (B)",
-            r"Noise frac.\ (B)",
-            r"$R^2_{\mathrm{ceil}}$ (W)",
-            r"$R^2_{\mathrm{ceil,bc}}$ (W)",
-            r"Noise frac.\ (W)",
+            r"$\sigma$",
+            r"$\sigma_{\mathrm{within}}$",
+            r"$\sigma_{\mathrm{between}}$",
+            r"$f_{\mathrm{between}}$",
+            r"$n_{\mathrm{eff}}^{\mathrm{ACF}}$",
+            r"$n_{\mathrm{eff}}^{\mathrm{ens}}$",
         ],
         rows,
-        r"Reliability ceiling $R^2_{\mathrm{ceiling}}$ per variance partition. "
-        r"(B) between-seed: center node, all $N_s$ seeds as replicates of each design cell; "
-        r"noise is between-seed variance. "
-        r"(W) within-seed: one seed, all $N_x$ nodes as replicates; noise is within-seed "
-        r"(spatial) variance. Noise frac.\ $=1-R^2_{\mathrm{ceiling}}$ of that partition.",
-        "tab:r_ceiling",
+        r"Variance decomposition $\sigma^2=\sigma_{\mathrm{within}}^2+\sigma_{\mathrm{between}}^2$ "
+        r"of $\log\chi_{ij}$ for the 200~m recorded footprint ($N_{\mathrm{nodes}}=101$ nodes at 2~m). "
+        r"Median (interquartile range) over the 243 design cells. "
+        r"$f_{\mathrm{between}}=\sigma_{\mathrm{between}}^2/\sigma^2$. "
+        r"$n_{\mathrm{eff}}^{\mathrm{ACF}}$: effective number of independent nodes from the "
+        r"within-seed ACF; $n_{\mathrm{eff}}^{\mathrm{ens}}=\sigma^2/\sigma_{\mathrm{between}}^2$. "
+        r"$\sigma_{\mathrm{between}}$ and $\sigma_{\mathrm{within}}$ are properties of this footprint: "
+        r"a longer array lowers $\sigma_{\mathrm{between}}$ and raises $\sigma_{\mathrm{within}}$; "
+        r"rescale with $n_{\mathrm{eff}}^{\mathrm{ens}}$, not "
+        r"$n_{\mathrm{eff}}^{\mathrm{ACF}}$ (Table~\ref{tab:reconcile}).",
+        "tab:footprint",
     )
-    path = TABLES / "tab2_r_ceiling.tex"
-    path.write_text(tex, encoding="utf-8")
-    return path
+    return _write(TABLES / "tab3_footprint.tex", tex, f.reset_index())
 
 
-def export_table3() -> Path:
-    acf = pd.read_csv(FIG / "chi_spatial" / "spatial_acf" / "acf_fit_params.csv")
-    rows = []
+def table4_f0() -> Path:
+    base = FIG / "chi_variables" / "f0_resolution"
+    ov = pd.read_csv(base / "f0_resolution_overall.csv").iloc[0]
+    lev = pd.read_csv(base / "f0_zero_by_level.csv")
+    rows = [
+        [
+            "All",
+            "—",
+            f"{ov['frac_zero']:.3f}",
+            f"{ov['bins_per_seed_median']:.0f}",
+            f"{ov['nonzero_s_W_over_step_median']:.2f}",
+        ]
+    ]
+    for _, r in lev.iterrows():
+        rows.append(
+            [
+                FACTOR_TEX[r["factor"]],
+                f"{r['level']:g}",
+                f"{r['frac_zero']:.3f}",
+                f"{r['median_bins_per_seed']:.0f}",
+                f"{r['median_s_W_over_step_nonzero']:.2f}",
+            ]
+        )
+    tex = _booktabs(
+        [
+            "Factor",
+            "Level",
+            r"$P(\sigma_{\mathrm{within},j}=0)$",
+            "Bins per seed",
+            r"$\sigma_{\mathrm{within},j}/\Delta$ (nonzero)",
+        ],
+        rows,
+        rf"Frequency resolution of $f_0^N$. Peaks lie on a 1000-point log grid, "
+        rf"$\Delta=\log(100)/999={ov['log_step']:.5f}$ in $\log f$ (max lattice offset "
+        rf"{ov['lattice_offset_max_all_cells']:.1e}). $P(\sigma_{{\mathrm{{within}},j}}=0)$: fraction "
+        r"of seeds whose $N_{\mathrm{nodes}}$ "
+        r"nodes share one bin; bins per seed: median number of distinct bins; last column: median "
+        r"nonzero within-seed spread in units of $\Delta$. Reported descriptively; $f_0$ within-seed "
+        r"dispersion is not modelled.",
+        "tab:f0_resolution",
+    )
+    return _write(TABLES / "tab4_f0_resolution.tex", tex, lev)
+
+
+def table5_adequacy() -> Path:
+    ng = FIG / "chi_ngboost"
+    hold = {
+        "seed_mean": pd.read_csv(ng / "seed_mean" / "holdout_metrics.csv").set_index("metric"),
+        "spread_within": pd.read_csv(ng / "spread" / "within" / "holdout_metrics.csv").set_index(
+            "metric"
+        ),
+    }
+    lco = pd.read_csv(ng / "leave_cell_out" / "leave_cell_out.csv").set_index(["model", "metric"])
+    model_tex = {
+        "seed_mean": r"$\mu_{\mathrm{seeds},j}$",
+        "spread_within": r"$\log\sigma_{\mathrm{within},j}$",
+    }
+    rows, csv = [], []
+    for model, h in hold.items():
+        for m in METRICS:
+            if m not in h.index:
+                continue
+            if (model, m) not in lco.index:
+                # e.g. f_ratio has no within-spread model / LCO row
+                continue
+            r = h.loc[m]
+            lco_row = lco.loc[(model, m)]
+            if not isinstance(r, pd.Series) or not isinstance(lco_row, pd.Series):
+                raise ValueError(f"Expected unique metric rows for {model}/{m}")
+            lco_row = cast(pd.Series, lco_row)
+            rows.append(
+                [
+                    _metric_tex(m),
+                    model_tex[model],
+                    f"{r['r2_mean']:.3f}",
+                    f"{r['crps']:.3f}",
+                    f"{r['pit_ks']:.3f}",
+                    f"{r['pi90_coverage']:.3f}",
+                    _ci(r["frac_below_q05"], r["frac_below_q05_lo"], r["frac_below_q05_hi"]),
+                    _ci(r["frac_above_q95"], r["frac_above_q95_lo"], r["frac_above_q95_hi"]),
+                    f"{lco_row['loc_r2_cell_ngb']:.3f} / {lco_row['loc_r2_cell_ols']:.3f}",
+                    f"{lco_row['logscale_r2_cell_ngb']:.3f} / {lco_row['logscale_r2_cell_ols']:.3f}",
+                ]
+            )
+            csv.append(
+                {
+                    "model": model,
+                    "metric": m,
+                    **r.to_dict(),
+                    **{f"lco_{k}": v for k, v in lco_row.to_dict().items()},
+                }
+            )
+    tex = _booktabs(
+        [
+            "Metric",
+            "Target",
+            r"$R^2$",
+            "CRPS",
+            "PIT KS",
+            "PI90",
+            r"$P(<q_{05})$",
+            r"$P(>q_{95})$",
+            r"LCO loc.",
+            r"LCO log-scale",
+        ],
+        rows,
+        r"Adequacy of the hierarchical NGBoost models. Columns 3--8: held-out seeds "
+        r"(25 of $N_{\mathrm{seeds}}=100$ per cell); $P(<q_{05})$ and $P(>q_{95})$ are the one-sided empirical "
+        r"exceedance rates of the predicted 5\% and 95\% Normal quantiles (nominal 0.05 each; "
+        r"Wilson 95\% intervals). LCO: leave-cell-out (five folds of whole design cells); "
+        r"cell-level $R^2$ of the location head and of the log-scale head for NGBoost / additive "
+        r"one-hot OLS on the same folds.",
+        "tab:model_adequacy",
+        align="llcccccccc",
+    )
+    return _write(TABLES / "tab5_model_adequacy.tex", tex, pd.DataFrame(csv))
+
+
+def table6_synthesis() -> Path:
+    imp = pd.read_csv(FIG / "chi_shap" / "shap_heads" / "shap_importance.csv")
+    ale = pd.read_csv(FIG / "chi_shap" / "ale_effects" / "ale_effect_range.csv")
+    imp["factor"] = imp["feature"].str.replace("_z", "", regex=False)
+    ale["factor"] = ale["feature"].str.replace("_z", "", regex=False)
+    rank = imp.groupby(["target", "factor"])["rank"].mean().unstack("target")
+    amp = ale.groupby(["head", "factor"])["effect_range"].mean().unstack("head")
+    heads = list(HEAD_TEX)
+    rows, csv = [], []
+    for f in FACTORS:
+        rows.append(
+            [
+                FACTOR_TEX[f],
+                *[f"{rank.loc[f, h]:.1f}" for h in heads],
+                *[f"{amp.loc[f, h]:.2f}" for h in heads],
+                MECHANISM[f],
+            ]
+        )
+        csv.append(
+            {
+                "factor": f,
+                **{f"shap_rank_{h}": rank.loc[f, h] for h in heads},
+                **{f"ale_range_{h}": amp.loc[f, h] for h in heads},
+                "mechanism": MECHANISM[f],
+            }
+        )
+    tex = _booktabs(
+        [
+            "Factor",
+            *[f"Rank {HEAD_TEX[h]}" for h in heads],
+            *[f"ALE {HEAD_TEX[h]}" for h in heads],
+            "Mechanism (editable)",
+        ],
+        rows,
+        r"What drives each head. Rank: mean rank of exact interventional SHAP importance "
+        r"(1 = most important), averaged over the five metrics. ALE: three-level ALE range on the scale of the head "
+        r"(units of $\log\chi$ for all three), averaged over metrics. "
+        r"$\sigma_{\mathrm{between}}$: between-seed SD of the site average $\mu_{\mathrm{seeds},j}$ "
+        r"(scale head of the seed-mean model); $\sigma_{\mathrm{within}}=e^{m+v^2}$: RMS within-seed "
+        r"(node-to-node) SD, from the location $m$ and scale $v$ of the "
+        r"$\log\sigma_{\mathrm{within},j}$ model; for $f_0^N$ the observed per-cell RMS, because "
+        r"its $\log\sigma_{\mathrm{within},j}$ is bimodal and the Normal overstates the second moment.",
+        "tab:synthesis",
+        align="lcccccc" + "p{5.2cm}",
+    )
+    return _write(TABLES / "tab6_synthesis.tex", tex, pd.DataFrame(csv))
+
+
+def table7_heteroscedasticity() -> Path:
+    root = FIG / "chi_variables" / "metric_heteroscedasticity"
+    cells = pd.read_csv(root / "hetero_by_cell.csv")
+    factors = pd.read_csv(root / "hetero_by_factor.csv")
+    levene = factors[factors["test"] == "levene_cell_std"]
+    rows, csv = [], []
     for m in METRICS:
-        sub = acf[acf["metric"] == m]
-        # Prefer CosWM length when fit_ok
-        h95 = sub["h95_m_coswm"].where(sub["fit_ok_coswm"], sub["h95_m_exp"])
+        metric_cells = cells[cells["metric"] == m]
+        metric_factors = levene[levene["metric"] == m].sort_values("eta2", ascending=False)
+        dominant = metric_factors.iloc[0]
+        row = {
+            "metric": m,
+            "node_homoscedastic_pct": 100 * metric_cells["nodes_homoscedastic"].mean(),
+            "seed_homoscedastic_pct": 100 * metric_cells["seeds_homoscedastic"].mean(),
+            "median_seed_std_ratio": metric_cells["seed_std_ratio"].median(),
+            "dominant_factor": dominant["factor"],
+            "eta2": dominant["eta2"],
+            "levene_p": dominant["p"],
+        }
+        csv.append(row)
         rows.append(
             [
                 _metric_tex(m),
-                f"{sub['rho_lag2_m'].median():.3f}",
-                f"{sub['rho_lag2_m'].std():.3f}",
-                f"{h95.median():.1f}",
-                f"{h95.std():.1f}",
-                sub["best_model"].mode().iloc[0] if len(sub) else "—",
+                f"{row['node_homoscedastic_pct']:.1f}",
+                f"{row['seed_homoscedastic_pct']:.1f}",
+                f"{row['median_seed_std_ratio']:.2f}",
+                FACTOR_TEX[str(row["dominant_factor"])],
+                f"{row['eta2']:.3f}",
             ]
         )
     tex = _booktabs(
         [
             "Metric",
-            r"Median $\hat\rho(2\,\mathrm{m})$",
-            r"SD $\hat\rho(2\,\mathrm{m})$",
-            r"Median $h_{95}$ (m)",
-            r"SD $h_{95}$ (m)",
-            "Best ACF (mode)",
+            r"Node gate pass (\%)",
+            r"Seed gate pass (\%)",
+            r"Median seed SD ratio",
+            "Dominant factor",
+            r"$\eta^2$",
         ],
         rows,
-        r"Spatial autocorrelation summary across design cells: short-lag correlation "
-        r"and $h_{95}$ correlation length (CosWM when available, else Exponential).",
-        "tab:acf_summary",
+        r"Heteroscedasticity diagnostics on $\log\chi$ over 243 design cells. "
+        r"Gate-pass columns give the percentage of cells in which the median-centered "
+        r"Levene test did not reject equal variance at $\alpha=0.05$ across nodes or seeds. "
+        r"The seed SD ratio is the within-cell ratio of the largest to smallest "
+        r"seed-level spatial standard deviation (median over cells). The dominant factor "
+        r"has the largest $\eta^2$ for cell-level standard deviation; its Levene test "
+        r"rejects equal dispersion for every metric shown. Neighboring nodes are spatially "
+        r"correlated, so node-level tests are interpreted descriptively.",
+        "tab:heteroscedasticity",
+        align="lccccc",
     )
-    path = TABLES / "tab3_acf.tex"
-    path.write_text(tex, encoding="utf-8")
-    return path
+    return _write(TABLES / "tab7_heteroscedasticity.tex", tex, pd.DataFrame(csv))
 
 
-def export_table4() -> Path:
-    src = FIG / "chi_spatial" / "literature_coherence" / "table4_compact.csv"
-    if not src.is_file():
-        # Placeholder until literature_coherence.py is run
-        path = TABLES / "tab4_literature_coherence.tex"
-        path.write_text(
-            "% Run analysis/code/chi_spatial/literature_coherence.py first.\n",
-            encoding="utf-8",
-        )
-        return path
-    tab = pd.read_csv(src)
+def tableA1_reconcile() -> Path:
+    rec = pd.read_csv(FIG / "chi_ngboost" / "variance_reconcile" / "reconcile_summary.csv")
+    neff = pd.read_csv(FIG / "chi_ols" / "ceiling_heldout" / "neff_check_summary.csv").set_index(
+        "metric"
+    )
+    qty_tex = {
+        "sigma2_mu": r"$\hat\sigma_{\mathrm{between}}^2$ vs $\sigma_{\mathrm{between}}^2$",
+        "s2_W: exp(2m+2v^2)": r"$e^{2m+2v^2}$ vs $\sigma_{\mathrm{within}}^2$",
+        "s2_W: exp(2m) (ignores v)": r"$e^{2m}$ vs $\sigma_{\mathrm{within}}^2$",
+        "sigma2_total": r"$\hat\sigma_{\mathrm{between}}^2+e^{2m+2v^2}$ vs $\sigma^2$",
+    }
     rows = []
-    for _, r in tab.iterrows():
+    for q, tex_q in qty_tex.items():
+        sub = rec[rec["quantity"] == q].set_index("metric")
+        for m in METRICS:
+            if m not in sub.index:
+                continue
+            r = sub.loc[m]
+            rows.append(
+                [
+                    _metric_tex(m),
+                    tex_q,
+                    f"{r['median_ratio']:.3f}",
+                    f"[{r['ratio_q05']:.2f}, {r['ratio_q95']:.2f}]",
+                    f"{r['r2_log']:.3f}",
+                ]
+            )
+    for m in METRICS:
+        r = neff.loc[m]
         rows.append(
             [
-                _metric_tex(r["metric"]),
-                f"{r['rho_c_10']:.3f}",
-                f"{r['Abr_10']:.3f}",
-                f"{r['rho_c_50']:.3f}",
-                f"{r['Abr_50']:.3f}",
-                f"{r['rho_c_100']:.3f}",
-                f"{r['Abr_100']:.3f}",
-                f"{r['exp_length_m']:.0f}",
+                _metric_tex(m),
+                r"$\sigma^2/n_{\mathrm{eff}}^{\mathrm{ACF}}$ vs $\sigma_{\mathrm{between}}^2$",
+                f"{r['ratio_median']:.3f}",
+                f"[{r['ratio_q25']:.2f}, {r['ratio_q75']:.2f}]",
+                f"{r['log_corr']:.3f}",
+            ]
+        )
+    tex = _booktabs(
+        ["Metric", "Model vs data", "Median ratio", "Range", r"$R^2$ / corr (log)"],
+        rows,
+        r"Reconciliation of the heads with the decomposition, per design cell. $m$ and $v$ are "
+        r"the location and scale heads of the $\log\sigma_{\mathrm{within},j}$ model, so "
+        r"$\sigma_{\mathrm{within}}^2=\mathrm{E}[\sigma_{\mathrm{within},j}^2]=e^{2m+2v^2}$; dropping $v$ "
+        r"($e^{2m}$) underestimates $\sigma_{\mathrm{within}}^2$. "
+        r"Range: 5--95\% over cells (last block: interquartile range and log correlation). "
+        r"The last block shows that $\sigma^2/n_{\mathrm{eff}}^{\mathrm{ACF}}$ "
+        r"is far below $\sigma_{\mathrm{between}}^2$: the ACF-based $n_{\mathrm{eff}}$ does not predict the "
+        r"seed-mean noise.",
+        "tab:reconcile",
+        align="llccc",
+    )
+    return _write(TABLES / "tabA1_reconcile.tex", tex, rec)
+
+
+def tableA2_spread_between() -> Path:
+    h = pd.read_csv(FIG / "chi_ngboost" / "spread" / "between" / "holdout_metrics.csv").set_index(
+        "metric"
+    )
+    imp = pd.read_csv(FIG / "chi_shap" / "spread_effects" / "spread_between_shap_importance.csv")
+    top = (
+        imp[imp["rank"] == 1]
+        .set_index(["metric", "target"])["feature"]
+        .str.replace("_z", "", regex=False)
+    )
+    rows = []
+    for m in METRICS:
+        r = h.loc[m]
+        rows.append(
+            [
+                _metric_tex(m),
+                f"{r['r2_mean']:.3f}",
+                f"{r['crps']:.3f}",
+                f"{r['pit_ks']:.3f}",
+                f"{r['pi90_coverage']:.3f}",
+                FACTOR_TEX[top.loc[(m, "mu_B")]],
+                FACTOR_TEX[top.loc[(m, "log_sigma_B")]],
             ]
         )
     tex = _booktabs(
         [
             "Metric",
-            r"$\bar\rho(10)$ emp.",
-            r"Abr.\ $(10)$",
-            r"$\bar\rho(50)$ emp.",
-            r"Abr.\ $(50)$",
-            r"$\bar\rho(100)$ emp.",
-            r"Abr.\ $(100)$",
-            r"Exp.\ $\ell$ (m)",
-        ],
-        rows,
-        r"Between-seed coherence at the center design cell versus an Abrahamson-type "
-        r"lagged-coherency model (reference $f=2$ Hz). Separations in metres.",
-        "tab:literature_coherence",
-    )
-    path = TABLES / "tab4_literature_coherence.tex"
-    path.write_text(tex, encoding="utf-8")
-    return path
-
-
-def export_table5() -> Path:
-    ceil = pd.read_csv(FIG / "chi_ols" / "r2_ceiling" / "reliability_ceiling.csv")
-    rows = []
-    csv_rows = []
-    for p in PARTITIONS:
-        base = FIG / "chi_ngboost" / p
-        crps = pd.read_csv(base / "calibration" / "crps_pit_summary.csv").set_index("metric")
-        ngb = pd.read_csv(base / "train_ngboost" / "holdout_metrics.csv").set_index("metric")
-        c_p = ceil[ceil["scope"] == p].set_index("metric")
-        for m in METRICS:
-            c, n, r = crps.loc[m], ngb.loc[m], c_p.loc[m]
-            eff = n["r2_mean"] / r["reliability_ceiling"]
-            rows.append(
-                [
-                    _metric_tex(m),
-                    PARTITION_TEX[p],
-                    f"{r['reliability_ceiling']:.3f}",
-                    f"{n['r2_mean']:.3f}",
-                    f"{eff:.3f}",
-                    f"{c['mean_crps']:.3f}",
-                    f"{c['ks_stat']:.3f}",
-                    f"{n['pi90_coverage']:.3f}",
-                ]
-            )
-            csv_rows.append(
-                {
-                    "partition": p,
-                    "metric": m,
-                    "r2_ceiling": r["reliability_ceiling"],
-                    "r2_ngboost": n["r2_mean"],
-                    "efficiency": eff,
-                    "mean_crps": c["mean_crps"],
-                    "pit_ks": c["ks_stat"],
-                    "pi90_coverage": n["pi90_coverage"],
-                }
-            )
-    for kind in SPREAD_KINDS:
-        base = FIG / "chi_ngboost" / "spread" / kind
-        hold = pd.read_csv(base / "holdout_metrics.csv").set_index("metric")
-        pit = pd.read_csv(base / "test_predictions.csv")
-        for m in METRICS:
-            h = hold.loc[m]
-            ks = stats.kstest(pit.loc[pit["metric"] == m, "pit"], "uniform").statistic
-            rows.append(
-                [
-                    _metric_tex(m),
-                    SPREAD_TEX[kind],
-                    f"{h['ceiling']:.3f}",
-                    f"{h['r2_mean']:.3f}",
-                    f"{h['efficiency']:.3f}",
-                    f"{h['crps']:.3f}",
-                    f"{ks:.3f}",
-                    f"{h['pi90_coverage']:.3f}",
-                ]
-            )
-            csv_rows.append(
-                {
-                    "partition": f"spread_{kind}",
-                    "metric": m,
-                    "r2_ceiling": h["ceiling"],
-                    "r2_ngboost": h["r2_mean"],
-                    "efficiency": h["efficiency"],
-                    "mean_crps": h["crps"],
-                    "pit_ks": ks,
-                    "pi90_coverage": h["pi90_coverage"],
-                }
-            )
-    tex = _booktabs(
-        [
-            "Metric",
-            "Model",
-            r"$R^2_{\mathrm{ceiling}}$",
-            r"$R^2$ NGBoost",
-            r"Eff.",
+            r"$R^2$",
             "CRPS",
-            r"PIT KS",
-            r"PI90 cov.",
+            "PIT KS",
+            "PI90",
+            r"Top factor $\mathrm{E}[\log\sigma_{\mathrm{nodes},i}]$",
+            r"Top factor $\log\mathrm{SD}[\log\sigma_{\mathrm{nodes},i}]$",
         ],
         rows,
-        r"NGBoost adequacy: holdout $R^2$ of $\mu$ relative to the same-scope reliability "
-        r"ceiling, CRPS, PIT Kolmogorov--Smirnov statistic, and nominal 90\% "
-        r"prediction-interval coverage. Between-seed: $Y=\ln\chi$ at the center node, "
-        r"seed-grouped holdout. Within-seed (seed 1): $Y$ for a single realization, holdout of "
-        r"contiguous node blocks (supplementary example). Spread $s_W$: $\ln s_W$ per "
-        r"(cell, seed) over all seeds, held-out seeds; $f_0$ uses a two-part model and its "
-        r"$R^2$/PI90 refer to nonzero spreads. Spread $s_B$: $\ln s_B$ per (cell, node) over "
-        r"all nodes, held-out node blocks. Spread ceilings use the seeds (resp.\ nodes) as "
-        r"replicates.",
-        "tab:model_adequacy",
+        r"Appendix: NGBoost model of the between-seed spread at a node, $\log\sigma_{\mathrm{nodes},i}$ "
+        r"(SD of $\log\chi_{ij}$ over seeds at node $i$; all nodes, "
+        r"held-out node blocks), and the most important factor by exact SHAP for its location "
+        r"and log-scale heads.",
+        "tab:spread_between",
     )
-    path = TABLES / "tab5_model_adequacy.tex"
-    path.write_text(tex, encoding="utf-8")
-    pd.DataFrame(csv_rows).to_csv(TABLES / "tab5_model_adequacy.csv", index=False)
-    return path
+    return _write(TABLES / "tabA2_spread_between.tex", tex, h.reset_index())
 
 
-def export_table6() -> Path:
-    """Synthesis matrix: variance role + spread-model μ SHAP rank / ALE amplitude (B, W)."""
-
-    def factorize(feat: str) -> str:
-        return feat.replace("_z", "") if feat.endswith("_z") else feat
-
-    base = FIG / "chi_shap" / "spread_effects"
-    imp = pd.read_csv(base / "spread_shap_importance.csv")
-    ale = pd.read_csv(base / "ale_spread_range.csv")
-    imp = imp[imp["target"] == "mu"].assign(factor=lambda d: d["feature"].map(factorize))
-    ale = ale[ale["target"] == "mu"].assign(factor=lambda d: d["feature"].map(factorize))
-    n_rank: dict[str, pd.Series] = {}
-    ale_amp: dict[str, pd.Series] = {}
-    for p in PARTITIONS:
-        n_rank[p] = imp[imp["kind"] == p].groupby("factor")["rank"].mean()
-        ale_amp[p] = ale[ale["kind"] == p].groupby("factor")["effect_range"].mean()
-
-    var_note = {
-        "Vs1": "Median / impedance (low within-seed share)",
-        "Height": "Median / resonance anchor",
-        "CoV": r"Primary $\bar s_W^2$ driver",
-        "rH": r"Coherence / interaction scale",
-        "aHV": r"Between/within variance ratio",
-    }
-    factor_tex = {
-        "Vs1": r"$V_{s1}$",
-        "Height": r"$H$",
-        "CoV": r"$CoV$",
-        "rH": r"$r_h$",
-        "aHV": r"$a_{hv}$",
-    }
-
-    def _fmt(series: pd.Series, f: str, spec: str) -> str:
-        return format(series[f], spec) if f in series.index else "—"
-
-    factors = ["Vs1", "Height", "CoV", "rH", "aHV"]
+# ---------------------------------------------------------------------------
+# Paper 2
+# ---------------------------------------------------------------------------
+def p2_table1_selection() -> Path:
+    kc = FIG / "chi_spatial" / "kernel_collapse"
+    sel = pd.read_csv(kc / "model_selection.csv").set_index("metric")
+    col = pd.read_csv(kc / "collapse_fit.csv").set_index("metric")
     rows = []
-    for f in factors:
+    for m in METRICS:
+        s = sel.loc[m]
         rows.append(
             [
-                factor_tex[f],
-                var_note.get(f, "—"),
-                _fmt(n_rank["between"], f, ".1f"),
-                _fmt(n_rank["within"], f, ".1f"),
-                _fmt(ale_amp["between"], f, ".3f"),
-                _fmt(ale_amp["within"], f, ".3f"),
-                MECHANISM.get(f, ""),
+                _metric_tex(m),
+                f"{s['aic_best_exp']}/{s['aic_best_gauss']}/{s['aic_best_coswm']}",
+                f"{s['bic_best_exp']}/{s['bic_best_gauss']}/{s['bic_best_coswm']}",
+                f"{s['median_dBIC_coswm_vs_best2p']:.0f}",
+                f"{s['median_r2_exp']:.3f}",
+                f"{s['median_r2_coswm']:.3f}",
+                f"{col.loc[m, 'median_h95_m']:.1f}",
             ]
         )
     tex = _booktabs(
         [
-            "Parameter",
-            "Variance role",
-            r"SHAP rank $\mu_B$",
-            r"SHAP rank $\mu_W$",
-            r"ALE amp.\ (B)",
-            r"ALE amp.\ (W)",
-            "Physical mechanism (editable)",
+            "Metric",
+            "AIC best (Exp/Gauss/CosWM)",
+            "BIC best",
+            r"Median $\Delta$BIC",
+            r"$R^2$ Exp",
+            r"$R^2$ CosWM",
+            r"Median $h_{95}$ (m)",
         ],
         rows,
-        r"Synthesis of variance decomposition roles and what drives each kind of spread: "
-        r"SHAP ranks of the spread-model means (lower = more important; averaged over metrics) "
-        r"and three-level ALE amplitudes in $\ln s$ units ($0.69$ = spread doubles), for the "
-        r"between-seed spread $\mu_B=\mathrm{E}[\ln s_B]$ (B, all nodes) and the within-seed "
-        r"spread $\mu_W=\mathrm{E}[\ln s_W]$ (W, all seeds), with validated wave-scattering "
-        r"mechanisms.",
-        "tab:synthesis",
+        r"Per-cell kernel selection for the within-seed demeaned ACF of $Y=\ln\chi$ (lags $\le$ 100~m, "
+        r"243 cells). Counts of cells where each family has the lowest AIC / BIC; $\Delta$BIC: CosWM "
+        r"minus the better two-parameter family (negative favours CosWM). $h_{95}$ from the BIC-best "
+        r"family. The demeaned ACF is biased negative at long lags on a finite array "
+        r"(Table~\ref{tab:hole_sign}), which favours the oscillating CosWM form.",
+        "tab:acf_selection",
     )
-    path = TABLES / "tab6_synthesis.tex"
-    path.write_text(tex, encoding="utf-8")
-    pd.DataFrame(
-        {
-            "factor": factors,
-            "variance_role": [var_note[f] for f in factors],
-            "shap_rank_spread_mu_between": [n_rank["between"].get(f, np.nan) for f in factors],
-            "shap_rank_spread_mu_within": [n_rank["within"].get(f, np.nan) for f in factors],
-            "ale_amp_spread_between": [ale_amp["between"].get(f, np.nan) for f in factors],
-            "ale_amp_spread_within": [ale_amp["within"].get(f, np.nan) for f in factors],
-            "mechanism": [MECHANISM[f] for f in factors],
-        }
-    ).to_csv(TABLES / "tab6_synthesis.csv", index=False)
-    return path
+    return _write(TABLES2 / "tab1_acf_selection.tex", tex, sel.reset_index())
 
 
+def p2_table2_hole() -> Path:
+    s = pd.read_csv(FIG / "chi_spatial" / "hole_sign_check" / "hole_sign_summary.csv").set_index(
+        "metric"
+    )
+    rows = []
+    for m in METRICS:
+        r = s.loc[m]
+        if not isinstance(r, pd.Series):
+            raise ValueError(f"Expected a unique metric row for {m}")
+        r = cast(pd.Series, r)
+        rows.append(
+            [
+                _metric_tex(m),
+                f"{int(r['n_neg_100'])}",
+                f"{int(r['n_sig_neg_100'])}",
+                f"{int(r['n_sig_pos_100'])}",
+                f"{r['median_rho_100']:.3f}",
+                f"{int(r['n_min_sig_neg'])}",
+                f"{r['median_lag_min_m']:.0f}",
+                f"{r['median_within_acf_100']:.3f}",
+                f"{r['median_expected_demeaned_100']:.3f}",
+            ]
+        )
+    tex = _booktabs(
+        [
+            "Metric",
+            r"$\bar\rho_{100}<0$",
+            r"$<-2$SE",
+            r"$>+2$SE",
+            r"Median $\bar\rho_{100}$",
+            r"Min.\ $<0$ (sig.)",
+            r"Lag of min.\ (m)",
+            r"Demeaned ACF$_{100}$",
+            "No-hole expectation",
+        ],
+        rows,
+        r"Sign of the negative correlation lobe across the 243 cells. $\bar\rho(h)$: between-seed "
+        r"correlation averaged over node pairs at lag $h$ (no spatial demeaning); SE from 200 seed "
+        r"bootstraps. Min.\ $<0$ (sig.): cells whose most negative $\bar\rho(h)$ stays below zero at "
+        r"the bootstrap 97.5\% quantile of the per-resample minimum. Last two columns: median "
+        r"within-seed demeaned ACF at 100~m and its exact expectation for an exponential kernel with "
+        r"no hole on the same 101-node array (the demeaning bias). Seeds are shared across cells, "
+        r"so cell counts are not independent.",
+        "tab:hole_sign",
+    )
+    return _write(TABLES2 / "tab2_hole_sign.tex", tex, s.reset_index())
+
+
+def p2_table3_kernel() -> Path:
+    kc = FIG / "chi_spatial" / "kernel_collapse"
+    col = pd.read_csv(kc / "collapse_fit.csv").set_index("metric")
+    fit = pd.read_csv(kc / "kernel_coefficient_fit.csv").set_index(["metric", "parameter"])
+    params = ["a_m_exp", "nu_coswm", "scale_s_m_coswm", "period_b_m_coswm"]
+    rows = []
+    for m in METRICS:
+        c = col.loc[m]
+        rows.append(
+            [
+                _metric_tex(m),
+                f"{c['beta']:.2f}",
+                f"{c['R2_collapse_loo']:.2f}",
+                f"{c['R2_5factor_loo']:.2f}",
+                *[f"{fit.loc[(m, p), 'R2_loo']:.2f}" for p in params],
+            ]
+        )
+    tex = _booktabs(
+        [
+            "Metric",
+            r"$\beta$",
+            r"$R^2$ collapse",
+            r"$R^2$ 5 factors",
+            r"Exp $a$",
+            r"CosWM $\nu$",
+            r"CosWM $s$",
+            r"CosWM $b$",
+        ],
+        rows,
+        r"Kernel scaling and coefficient model (leave-one-cell-out $R^2$). Collapse: "
+        r"$\ln(h_{95}/r_H)=\alpha+\beta\ln(r_H/\lambda_0)$, $\lambda_0=4H$; 5 factors: OLS of "
+        r"$\ln(h_{95}/r_H)$ on the five log factors. Last four columns: OLS of each log kernel "
+        r"parameter on the log factors, the coefficient model for $\rho(\xi;\theta)$.",
+        "tab:kernel_model",
+    )
+    return _write(TABLES2 / "tab3_kernel_model.tex", tex, fit.reset_index())
+
+
+def p2_table4_coherency() -> Path:
+    s = pd.read_csv(FIG / "chi_spatial" / "lagged_coherency" / "lagged_coherency_summary.csv")
+    cells = s[FACTORS].drop_duplicates()
+    rows = []
+    for _, c in cells.iterrows():
+        g = s[np.logical_and.reduce([np.isclose(s[f], c[f]) for f in FACTORS])].set_index("xi_m")
+        rows.append(
+            [
+                *[f"{c[f]:g}" for f in FACTORS],
+                *[f"{g.loc[x, 'band_mean_ensemble']:.3f}" for x in (10.0, 20.0, 50.0, 100.0)],
+                f"{g.loc[100.0, 'min_ensemble']:.3f}",
+                f"{g.loc[100.0, 'band_mean_lagged']:.3f}",
+            ]
+        )
+    floor = s["floor_ensemble"].median()
+    tex = _booktabs(
+        [
+            *[FACTOR_TEX[f] for f in FACTORS],
+            r"$\xi$=10",
+            r"$\xi$=20",
+            r"$\xi$=50",
+            r"$\xi$=100",
+            r"Min ($\xi$=100)",
+            r"Per-record ($\xi$=100)",
+        ],
+        rows,
+        rf"Coherency of surface acceleration from the raw time histories (40 seeds per cell; "
+        rf"separations $\xi$ in m). Ensemble coherency: cross-spectra averaged over seeds, "
+        rf"band-averaged in $\tanh^{{-1}}$ space over the band where the input spectrum is $\ge$ 5\% "
+        rf"of its peak; zero-coherence floor {floor:.2f}. Per-record lagged coherency (frequency "
+        r"smoothing only) is $\approx 1$ for a deterministic transient in a linear model. The input "
+        r"is a vertically incident plane wave, so coherency loss comes from the random soil only.",
+        "tab:coherency",
+        align="ccccc" + "c" * 6,
+    )
+    return _write(TABLES2 / "tab4_coherency.tex", tex, s)
+
+
+def p2_table5_differential() -> Path:
+    q = pd.read_csv(
+        FIG / "chi_spatial" / "differential_amplification" / "differential_quantiles.csv"
+    )
+    rows = []
+    for m in ("abs_TF_ratio", "PGA_ratio", "PSA_ratio", "Ia_ratio"):
+        for h in (20.0, 50.0, 100.0):
+            r = q[(q["metric"] == m) & np.isclose(q["lag_m"], h)].iloc[0]
+            rows.append(
+                [
+                    _metric_tex(m),
+                    f"{h:.0f}",
+                    f"{r['sd_D_0.5']:.3f} ({r['sd_D_0.1']:.3f}–{r['sd_D_0.9']:.3f})",
+                    f"{r['p_gt_25pct_0.5']:.3f} ({r['p_gt_25pct_0.1']:.3f}–{r['p_gt_25pct_0.9']:.3f})",
+                    f"{r['p_gt_50pct_0.5']:.3f} ({r['p_gt_50pct_0.1']:.3f}–{r['p_gt_50pct_0.9']:.3f})",
+                ]
+            )
+    tex = _booktabs(
+        [
+            "Metric",
+            r"$h$ (m)",
+            r"SD of $D(h)$",
+            r"$P(\lvert D\rvert>\ln 1.25)$",
+            r"$P(\lvert D\rvert>\ln 1.5)$",
+        ],
+        rows,
+        r"Differential amplification between two points at separation $h$ on the same realisation, "
+        r"$D(h)=\ln\chi_i-\ln\chi_{i+h}$. Median (10th--90th percentile) over the 243 cells; e.g. "
+        r"$P(\lvert D\rvert>\ln 1.5)$ is the probability that two supports see amplifications that "
+        r"differ by more than 50\%.",
+        "tab:differential",
+        align="lcccc",
+    )
+    return _write(TABLES2 / "tab5_differential.tex", tex, q)
+
+
+# ---------------------------------------------------------------------------
 def write_artifact_map() -> Path:
     lines = [
         "# Paper artifact map",
         "",
-        "Base: `complete/full_paper/figures/`",
+        "Generated by `manuscript/export_tables.py`. Figure base: `complete/full_paper/figures/`.",
+        "Superseded outputs are in `figures/_legacy/`.",
         "",
-        "| Paper item | Main-text path | Supplemental |",
-        "|------------|----------------|--------------|",
-        "| Fig1 | `model_scheme/model_scheme_array.pdf` | `model_scheme_center.pdf` |",
-        "| Fig2 | `descriptions/ricker_wave.pdf` | — |",
-        "| Fig3 | `vs_rh_realizations/vs_rh_realizations.pdf`, `vs_cov_realizations.pdf` | — |",
-        "| Fig4 | `qualitative/center_node_one_seed/3x3/tf_raw_3x3_h50_vs1_230.pdf` | other `h*_vs1_*` |",
-        "| Fig5 | `qualitative/one_seed_all_nodes/3x3/tf_raw_3x3_h50_vs1_230.pdf` | other 8 cases |",
-        "| Fig6 | `qualitative/center_node_all_seeds/3x3/tf_raw_3x3_h50_vs1_230.pdf` | other 8 cases |",
-        "| Fig7 | `qualitative/all_seeds_all_nodes/3x3/tf_raw_3x3_h50_vs1_230.pdf` | other 8 cases |",
-        "| Fig9 | `chi_variables/factor_violins/chi_violins_{one_seed_all_nodes,center_node_all_seeds}.pdf` | `distribution_histograms/hist_*.pdf` (same two samples) |",
-        "| Table2 | `manuscript/tables/tab2_r_ceiling.tex` ← `chi_ols/r2_ceiling/` | — |",
-        "| Fig10 | `chi_variables/central_profiles/seed_profiles/abs_TF_seed_profile_h50_vs1_230.pdf` | other cases/metrics |",
-        "| Fig11 | `chi_variables/central_profiles/node_profiles/abs_TF_node_profile_h50_vs1_230.pdf` | other cases |",
-        "| Fig12 | `chi_variables/variance_heatmaps/heatmap_frac_*.pdf` | per-metric panels |",
-        "| Fig13 | `chi_spatial/spatial_acf/spatial_acf_abs_TF_ratio.pdf` | ACF CSVs other metrics |",
-        "| Table3 | `manuscript/tables/tab3_acf.tex` | — |",
-        "| Fig14 | `chi_spatial/spatial_coherence/coherence_vs_lag_*.pdf` | — |",
-        "| Table4 | `manuscript/tables/tab4_literature_coherence.tex` ← `chi_spatial/literature_coherence/` | compare PDF |",
-        "| Table5 | `manuscript/tables/tab5_model_adequacy.tex` ← `chi_ngboost/{between,within}/`, `chi_ngboost/spread/{within,between}/` | PIT histograms per partition |",
-        "| Fig15 | `chi_shap/shap_beeswarm/between/shap_beeswarm.pdf` | `shap_beeswarm/within/` (seed 1, single realization) |",
-        "| Fig16 | `chi_shap/ale_effects/between/ale_<metric>.pdf` | `ale_effects/within/` (seed 1) |",
-        "| Fig17 | `chi_shap/shap_median_vs_tail/between/shap_median_vs_tail_delta_{abs,signed}.pdf` | `shap_median_vs_tail/within/` (seed 1) |",
-        "| Fig18 | `chi_shap/ale_dispersion/between/ale_{scale,q95}_<metric>.pdf` | `ale_dispersion/within/` (seed 1) |",
-        "| Fig19 | `chi_shap/interactions/between/interactions.pdf` | `interactions/within/` (seed 1) |",
-        "| Fig20 | `chi_shap/ale_2d/between/ale_2d_<metric>.pdf` | `ale_2d/within/` (seed 1) |",
-        "| Spread-a | `chi_ngboost/spread/figures/spread_by_factor_{within,between}.pdf` | — |",
-        "| Spread-b | `chi_shap/spread_effects/spread_beeswarm.pdf` | `spread_beeswarm_sigma.pdf` |",
-        "| Spread-c | `chi_shap/spread_effects/ale_spread_<metric>.pdf` | `f0_spread_hurdle.pdf` |",
-        "| Spread-supp | — | `chi_ngboost/spread/figures/{sB_node_profile,spread_calibration,representativeness}.pdf`, `chi_ngboost/node_robustness/node_robustness.pdf` |",
-        "| Table6 | `manuscript/tables/tab6_synthesis.tex` ← `chi_shap/spread_effects/` | `tab6_synthesis.csv` |",
-        "| App1 | `chi_variables/mean_variance_adequacy/mean_variance_adequacy.pdf` | — |",
-        "| App2 | `appendix_im/peak_found_rates.pdf` | — |",
+        "## Paper 1 — hierarchical NGBoost of χ (site average, between-seed and within-seed dispersion)",
+        "",
+        "| Item | Path | Source script |",
+        "|------|------|---------------|",
+        "| Fig1 | `model_scheme/model_scheme_array.pdf` | `figures/model_scheme.py` |",
+        "| Fig2 | `descriptions/ricker_wave.pdf` | `figures/descriptions/ricker_wave.py` |",
+        "| Fig3 | `vs_rh_realizations/vs_rh_realizations.pdf` | `figures/vs_rh_realizations.py` |",
+        "| Fig4 | `qualitative/center_node_all_seeds/3x3/tf_raw_3x3_h50_vs1_230.pdf` | `analysis/qualitative/run_tf.py` |",
+        "| Fig5 | `qualitative/one_seed_all_nodes/3x3/tf_raw_3x3_h50_vs1_230.pdf` | `analysis/qualitative/run_tf.py` |",
+        "| Fig6 | `chi_variables/factor_violins/chi_violins_center_node_all_seeds.pdf` | `chi_variables/factor_violins.py` |",
+        "| Fig7 | `chi_variables/factor_violins/chi_violins_one_seed_all_nodes.pdf` | `chi_variables/factor_violins.py` |",
+        "| Fig8 | `chi_variables/distribution_histograms/hist_distributions.pdf` | `chi_variables/distribution_histograms.py` |",
+        "| Fig9 | `chi_variables/central_f0_samples/central_f0_samples_factors.pdf` | `chi_variables/central_f0_samples.py` |",
+        "| Fig10 | `chi_variables/variance_factor_effects/parallel_slopes.pdf` | `chi_variables/variance_factor_effects.py` |",
+        "| Fig11 | `chi_variables/factor_effect_shares/factor_effect_shares.pdf` | `chi_variables/factor_effect_shares.py` |",
+        "| Fig12 | `chi_shap/ale_central/ale_central.pdf` | `chi_shap/ale_central.py` |",
+        "| Fig13 | `chi_shap/ale_variability/ale_variability.pdf` (σ_between + σ_within overlay) | `chi_shap/ale_variability.py` |",
+        "| Fig16 | `chi_shap/shap_beeswarm/shap_beeswarm.pdf` (μ, σ_between, σ_within × 5 metrics) | `chi_shap/shap_ngboost.py`, `shap_beeswarm.py` |",
+        "| App1 | `chi_variables/mean_variance_adequacy/mean_variance_adequacy.pdf` | `chi_variables/mean_variance_adequacy.py` |",
+        "| Table2 | `manuscript/tables/tab2_ceiling_heldout.tex` | `chi_ols/ceiling_heldout.py` |",
+        "| Table3 | `manuscript/tables/tab3_footprint.tex` | `chi_ngboost/variance_reconcile.py` |",
+        "| Table4 | `manuscript/tables/tab4_f0_resolution.tex` | `chi_variables/f0_resolution.py` |",
+        "| Table5 | `manuscript/tables/tab5_model_adequacy.tex` | `train_seed_mean.py`, `train_spread.py`, `tail_rates.py`, `leave_cell_out.py` |",
+        "| Table6 | `manuscript/tables/tab6_synthesis.tex` | `chi_shap/shap_ngboost.py`, `ale_effects.py` |",
+        "| Table7 | `manuscript/tables/tab7_heteroscedasticity.tex` | `chi_variables/metric_heteroscedasticity.py` |",
+        "| TableA1 | `manuscript/tables/tabA1_reconcile.tex` | `variance_reconcile.py`, `ceiling_heldout.py` |",
+        "| TableA2 | `manuscript/tables/tabA2_spread_between.tex` | `train_spread.py`, `chi_shap/spread_effects.py` |",
+        "",
+        "## Paper 2 — spatial structure of χ (conditional on the wide-domain check)",
+        "",
+        "| Item | Path | Source script |",
+        "|------|------|---------------|",
+        "| Fig1 | `chi_spatial/spatial_acf/spatial_acf_<metric>.pdf` | `chi_spatial/spatial_acf.py`, `plot_spatial_acf.py` |",
+        "| Fig2 | `chi_spatial/spatial_coherence/coherence_vs_lag_*.pdf` | `chi_spatial/spatial_coherence.py` |",
+        "| Fig3 | `chi_spatial/hole_sign_check/rho100_by_cell.pdf` | `chi_spatial/hole_sign_check.py` |",
+        "| Fig4 | `chi_spatial/kernel_collapse/kernel_collapse.pdf` | `chi_spatial/kernel_collapse.py` |",
+        "| Fig5 | `chi_spatial/lagged_coherency/lagged_coherency.pdf` | `chi_spatial/lagged_coherency.py` |",
+        "| Fig6 | `chi_spatial/differential_amplification/differential_amplification.pdf` | `chi_spatial/differential_amplification.py` |",
+        "| Fig7 | `chi_spatial/wide_domain_hole/wide_rho_curves.pdf` (after the wide-domain runs) | `chi_spatial/wide_domain_hole.py` |",
+        "| Table1 | `manuscript/paper2/tables/tab1_acf_selection.tex` | `chi_spatial/kernel_collapse.py` |",
+        "| Table2 | `manuscript/paper2/tables/tab2_hole_sign.tex` | `chi_spatial/hole_sign_check.py` |",
+        "| Table3 | `manuscript/paper2/tables/tab3_kernel_model.tex` | `chi_spatial/kernel_collapse.py` |",
+        "| Table4 | `manuscript/paper2/tables/tab4_coherency.tex` | `chi_spatial/lagged_coherency.py` |",
+        "| Table5 | `manuscript/paper2/tables/tab5_differential.tex` | `chi_spatial/differential_amplification.py` |",
         "",
     ]
     path = OUT / "ARTIFACT_MAP.md"
@@ -425,18 +803,32 @@ def write_artifact_map() -> Path:
     return path
 
 
+STALE = ("tab2_r_ceiling.tex", "tab3_acf.tex", "tab4_literature_coherence.tex")
+
+
 def main() -> None:
     TABLES.mkdir(parents=True, exist_ok=True)
-    paths = [
-        export_table2(),
-        export_table3(),
-        export_table4(),
-        export_table5(),
-        export_table6(),
-        write_artifact_map(),
+    TABLES2.mkdir(parents=True, exist_ok=True)
+    for name in STALE:
+        (TABLES / name).unlink(missing_ok=True)
+    builders = [
+        table2_ceiling,
+        table3_footprint,
+        table4_f0,
+        table5_adequacy,
+        table6_synthesis,
+        table7_heteroscedasticity,
+        tableA1_reconcile,
+        tableA2_spread_between,
+        p2_table1_selection,
+        p2_table2_hole,
+        p2_table3_kernel,
+        p2_table4_coherency,
+        p2_table5_differential,
     ]
-    for p in paths:
-        print(f"Wrote {p}")
+    for b in builders:
+        print(f"Wrote {b()}")
+    print(f"Wrote {write_artifact_map()}")
 
 
 if __name__ == "__main__":

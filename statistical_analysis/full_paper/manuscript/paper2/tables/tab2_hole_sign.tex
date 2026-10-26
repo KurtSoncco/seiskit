@@ -1,0 +1,14 @@
+\begin{table*}[!ht]
+\caption{Sign of the negative correlation lobe across the 243 cells. $\bar\rho(h)$: between-seed correlation averaged over node pairs at lag $h$ (no spatial demeaning); SE from 200 seed bootstraps. Min.\ $<0$ (sig.): cells whose most negative $\bar\rho(h)$ stays below zero at the bootstrap 97.5\% quantile of the per-resample minimum. Last two columns: median within-seed demeaned ACF at 100~m and its exact expectation for an exponential kernel with no hole on the same 101-node array (the demeaning bias). Seeds are shared across cells, so cell counts are not independent.\label{tab:hole_sign}}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lcccccccc@{}}
+\toprule
+Metric & $\bar\rho_{100}<0$ & $<-2$SE & $>+2$SE & Median $\bar\rho_{100}$ & Min.\ $<0$ (sig.) & Lag of min.\ (m) & Demeaned ACF$_{100}$ & No-hole expectation \\
+\midrule
+$f_0^N$ & 34 & 12 & 174 & 0.730 & 89 & 190 & -0.244 & -0.246 \\
+$\lvert TF\rvert_0^N$ & 81 & 81 & 162 & 0.829 & 82 & 200 & -0.291 & -0.246 \\
+$PGA^N$ & 81 & 42 & 73 & 0.046 & 171 & 80 & -0.104 & -0.112 \\
+$SA^N$ & 150 & 104 & 40 & -0.075 & 197 & 90 & -0.187 & -0.136 \\
+$I_a^N$ & 179 & 108 & 16 & -0.084 & 198 & 80 & -0.155 & -0.121 \\
+\bottomrule
+\end{tabular*}
+\end{table*}
