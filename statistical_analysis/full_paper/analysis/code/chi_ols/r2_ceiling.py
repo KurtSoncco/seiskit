@@ -4,7 +4,7 @@ Ceilings are reported per variance partition so between-seed and within-seed
 noise are never pooled:
 
 - ``between`` — center node × all seeds (replicates = seeds; noise = between-seed).
-- ``within``  — first seed × all nodes (replicates = nodes; noise = within-seed).
+- ``within``  — representative seed × all nodes (replicates = nodes; noise = within-seed).
 - ``full``    — every node×seed as a replicate (legacy pooled scope, kept for
   the heatmap annotations and the pooled Stage-1 efficiency; not a within-seed
   noise fraction).
@@ -35,7 +35,7 @@ from common import (  # noqa: E402
 )
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from _shared import CENTER_NODE, SAMPLE_LABELS, first_seed  # noqa: E402
+from _shared import CENTER_NODE, SAMPLE_LABELS, representative_seed  # noqa: E402
 
 
 def reliability_ceiling(
@@ -201,7 +201,7 @@ def main() -> None:
         y = log_response(df, metric)
         scopes = {
             "between": (df["node"] == CENTER_NODE).to_numpy(),
-            "within": (df["seed"] == first_seed(df)).to_numpy(),
+            "within": (df["seed"] == representative_seed(df)).to_numpy(),
             "full": np.ones(len(df), dtype=bool),
         }
         for scope in ("between", "within", "full"):
