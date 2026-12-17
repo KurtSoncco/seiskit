@@ -1,0 +1,24 @@
+#!/bin/bash
+# First experiment: Sobol point 23 × 150 seeds on Stampede3 spr.
+# The 64-point stage and the boundary points stay unqueued.
+# Does not call sbatch. On a login node this writes the task table and
+# prints the sbatch line. Inside a job it runs one array task.
+#
+#   bash statistical_analysis/spatial/stampede_campaign.sh
+#SBATCH --job-name=sobol_one
+#SBATCH --account=TG-CIV260015
+#SBATCH --partition=spr
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=2
+#SBATCH --mem=80G
+#SBATCH --time=48:00:00
+#SBATCH --output=sobol_one_%A_%a.out
+#SBATCH --error=sobol_one_%A_%a.err
+
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck disable=SC1091
+source "${HERE}/stampede_common.sh"
+stampede_main one "$@"

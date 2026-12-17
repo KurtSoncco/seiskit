@@ -1,0 +1,1 @@
+"""Sobol spatial campaign implementation."""
