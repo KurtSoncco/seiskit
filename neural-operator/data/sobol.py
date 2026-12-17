@@ -200,6 +200,55 @@ def to_unit_cube_6d(physical_samples: np.ndarray) -> np.ndarray:
     return physical_to_unit(physical_samples)
 
 
+def _truncation_tail(confidence: float = DEFAULT_CONFIDENCE) -> float:
+    return (1.0 - confidence) / 2.0
+
+
+def unit_to_physical_truncated(unit_samples: np.ndarray) -> np.ndarray:
+    """Map unit-cube samples through the inverse truncated distributions.
+
+    Vs1, aHV, and Vs2 use the lognormal truncated to the design bounds, so
+    unit 0 is the lower bound and unit 1 is the upper bound. H, CoV, and rH
+    are linear on their bounds. Nothing is rejected. The cube axis for the
+    three lognormal parameters is this truncated cdf, which is the Sobol
+    coordinate itself. ``unit_to_physical`` uses the untruncated cdf instead,
+    and points past the bounds have to be dropped.
+    """
+    raw = np.asarray(unit_samples, dtype=float)
+    if raw.ndim != 2 or raw.shape[1] != len(PHYSICAL_COLUMNS):
+        raise ValueError(
+            f"Expected samples with shape (n, {len(PHYSICAL_COLUMNS)}), got {raw.shape}."
+        )
+
+    tail = _truncation_tail()
+    width = 1.0 - 2.0 * tail
+    phys = np.zeros_like(raw)
+    phys[:, 0] = lognorm.ppf(tail + raw[:, 0] * width, s=sigma_Vs1, scale=scale_Vs1)
+    phys[:, 1] = bounds_H[0] + raw[:, 1] * (bounds_H[1] - bounds_H[0])
+    phys[:, 2] = bounds_CoV[0] + raw[:, 2] * (bounds_CoV[1] - bounds_CoV[0])
+    phys[:, 3] = bounds_rH[0] + raw[:, 3] * (bounds_rH[1] - bounds_rH[0])
+    phys[:, 4] = lognorm.ppf(tail + raw[:, 4] * width, s=sigma_aHV, scale=scale_aHV)
+    phys[:, 5] = lognorm.ppf(tail + raw[:, 5] * width, s=sigma_Vs2, scale=scale_Vs2)
+    return phys
+
+
+def generate_truncated_sobol(
+    target_count: int,
+    sampler_seed: int | None = DEFAULT_SAMPLER_SEED,
+) -> np.ndarray:
+    """Return the first ``target_count`` scrambled Sobol points, without rejection.
+
+    ``target_count`` has to be a power of two so the block keeps one point in
+    each 1/n slice of every margin. This is the pilot interior. The older
+    ``generate_and_filter`` path is unchanged and still drops draws that fall
+    outside the untruncated lognormal bounds.
+    """
+    if target_count <= 0 or target_count & (target_count - 1):
+        raise ValueError("target_count must be a positive power of two.")
+    sampler = _build_sampler("sobol", sampler_seed)
+    return unit_to_physical_truncated(sampler.random(n=target_count))
+
+
 def _bounds_mask(physical_samples: np.ndarray) -> np.ndarray:
     """Return a boolean mask for samples inside the configured physical bounds."""
     physical = np.asarray(physical_samples, dtype=float)
@@ -461,11 +510,13 @@ __all__ = [
     "ensure_manifest",
     "generate_and_filter",
     "generate_physical_samples",
+    "generate_truncated_sobol",
     "generate_rf_seed_matrix",
     "load_manifest_csv",
     "lognormal_parameter",
     "physical_to_unit",
     "to_unit_cube_6d",
     "unit_to_physical",
+    "unit_to_physical_truncated",
     "write_manifest_csv",
 ]
