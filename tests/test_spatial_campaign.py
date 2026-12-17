@@ -116,10 +116,12 @@ def test_memory_follows_the_measured_gate_peak():
     assert n_parallel(3.1) > 20
 
 
-def test_manifest_file_written():
-    if not OUT_CSV.is_file():
-        df = build()
-        df.to_csv(OUT_CSV, index=False)
-    df = pd.read_csv(OUT_CSV)
+def test_manifest_has_one_row_per_point_and_seed():
+    df = build()
     assert len(df) == N_POINTS * N_SEEDS
     assert "f0_mesh" in df.columns
+    if not OUT_CSV.is_file():
+        return
+    on_disk = pd.read_csv(OUT_CSV)
+    assert len(on_disk) == N_POINTS * N_SEEDS
+    assert "f0_mesh" in on_disk.columns
