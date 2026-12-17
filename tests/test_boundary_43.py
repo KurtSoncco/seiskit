@@ -141,7 +141,7 @@ def test_grid_filter_count():
     assert np.all(vertical_correlation(feasible_grid()) >= RV_MIN)
 
 
-def test_manifest_is_6450_boundary_jobs_with_interior_seeds():
+def test_manifest_is_6450_boundary_jobs():
     manifest = build_manifest("legacy")
     assert len(manifest) == 43 * N_SEEDS
     assert manifest["is_boundary"].all()

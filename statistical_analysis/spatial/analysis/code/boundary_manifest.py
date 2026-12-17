@@ -1,8 +1,8 @@
 """Manifest, dry-run job list, and Stampede3 packing for the 43 boundary cells.
 
-Same seeding scheme as the interior (30 seeds from the shared generator, then
-120 more that do not redraw those). Output ids are B01–B43. This module does
-not call sbatch and does not run OpenSees.
+The 43 soils stay the adopted legacy list. Seeds use design_id 1, so they do
+not repeat the interior. Output ids are B01–B43. This module does not call
+sbatch and does not run OpenSees.
 """
 
 from __future__ import annotations
@@ -27,16 +27,23 @@ JOBS_TSV = CAMPAIGN / "analysis" / "tasks" / "boundary_jobs.tsv"
 TASK_DIR = CAMPAIGN / "analysis" / "tasks" / "boundary"
 DRY_RUN_JSON = BOUNDARY_DIR / "boundary_dry_run.json"
 SMOKE_LOG = BOUNDARY_DIR / "smoke_log.txt"
-SMOKE_MEMORY = BOUNDARY_DIR / "smoke_memory.json"
 
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(REPO / "neural-operator" / "data"))
 import sobol  # noqa: E402
 from boundary_design import N_CELLS, design  # noqa: E402
-from build_manifest import N_SEEDS, campaign_rf_seeds  # noqa: E402
+from build_manifest import (  # noqa: E402
+    DESIGN_BOUNDARY,
+    H_REF_M,
+    HOURS_AT_REF,
+    N_SEEDS,
+    assign_seeds,
+    expected_peak_gb,
+    interior_seed_set,
+    solve_hours,
+)
 
 BC_WIDTH_M = 200.0
-LX_VARIABILITY_M = 2000.0
 # Stampede3 skx: 48 cores, 192 GB. Two cores per solve, so 24 solves fill a node.
 SKX_CORES = 48
 SKX_MEM_GB = 192.0
@@ -45,65 +52,39 @@ MAX_SOLVES = SKX_CORES // CPUS_PER_SOLVE
 HEADROOM = 1.3
 ACCOUNT = "TG-CIV260015"
 PARTITION = "skx"
-# Wall time per solve, from the interior timing fit.
-HOURS_AT_REF = 12.7
-H_REF_M = 95.25
-# Anchor fill-in model (em8100 phase 1): 1.61 GB at Lx=1500 m, Lz=25 m.
-ANCHOR_MEM_GB = 1.61
-ANCHOR_NX = 1503
-ANCHOR_NZ = 27
+# Campaign Lx matches the gate (2000 m + two 200 m wings), so depth is the
+# only mesh change from the measured column.
 
 
-def solve_hours(height_m: float) -> float:
-    return HOURS_AT_REF * float(height_m) / H_REF_M
-
-
-def mem_high_gb(h_discretized: float, bc_width: float = BC_WIDTH_M) -> float:
-    """Per-solve memory from the anchor fill-in model, on the campaign mesh."""
-    lx = LX_VARIABILITY_M + 2.0 * bc_width
-    lz = float(h_discretized) + 10.0
-    nx = int(lx / 1.0) + 3  # ndivx = int(Lx/hx)+2, nodes = ndivx+1
-    nz = int(lz / 1.0) + 2  # ndivy = int(Lz/hy)+1, nodes = ndivy+1
-    return ANCHOR_MEM_GB * (nx / ANCHOR_NX) * (nz / ANCHOR_NZ) ** 2
-
-
-def solves_per_node(mem_gb: float, measured_gb: float | None = None) -> int:
-    """Pack from measured H=100 m peak memory when it exists, else the model."""
-    footprint = measured_gb if measured_gb is not None else mem_gb
-    by_mem = math.floor(SKX_MEM_GB / (footprint * HEADROOM))
+def solves_per_node(mem_gb: float) -> int:
+    """How many solves fit once headroom is applied to the expected peak."""
+    by_mem = math.floor(SKX_MEM_GB / (float(mem_gb) * HEADROOM))
     return max(1, min(MAX_SOLVES, by_mem))
-
-
-def _measured_peak() -> dict | None:
-    if not SMOKE_MEMORY.is_file():
-        return None
-    payload = json.loads(SMOKE_MEMORY.read_text())
-    if payload.get("measured") and payload.get("peak_gb"):
-        return payload
-    return None
 
 
 def build_manifest(method: str = "legacy") -> pd.DataFrame:
     cells = design(method).reset_index(drop=True)
     if len(cells) != N_CELLS:
         raise RuntimeError(f"{len(cells)} cells, expected {N_CELLS}")
-    seeds = campaign_rf_seeds(N_CELLS)
+    seeds = assign_seeds(DESIGN_BOUNDARY, N_CELLS, reserved=interior_seed_set())
     rows = []
     for i, cell in cells.iterrows():
         execution = sobol.derive_execution_parameters(Vs1=float(cell["Vs1"]), H=float(cell["H"]))
-        mem = mem_high_gb(execution.H_discretized)
-        for replicate, rf_seed in enumerate(seeds[int(i)]):
+        h_disc = float(execution.H_discretized)
+        mem = expected_peak_gb(h_disc)
+        for replicate in range(N_SEEDS):
             row = {
                 "cell_id": cell["cell_id"],
                 "point_index": int(i),
                 "replicate_id": int(replicate),
-                "rf_seed": int(rf_seed),
+                "rf_seed": int(seeds[int(i), replicate]),
                 "role": cell["role"],
                 "varied": cell["varied"],
                 "is_boundary": True,
                 "Vs1": float(cell["Vs1"]),
                 "H": float(cell["H"]),
-                "H_discretized": float(execution.H_discretized),
+                "H_discretized": h_disc,
+                "f0_mesh": float(cell["Vs1"]) / (4.0 * h_disc),
                 "CoV": float(cell["CoV"]),
                 "rH": float(cell["rH"]),
                 "aHV": float(cell["aHV"]),
@@ -116,6 +97,8 @@ def build_manifest(method: str = "legacy") -> pd.DataFrame:
     out = pd.DataFrame(rows)
     if len(out) != N_CELLS * N_SEEDS:
         raise RuntimeError(f"manifest has {len(out)} rows, expected {N_CELLS * N_SEEDS}")
+    if out["rf_seed"].nunique() != len(out):
+        raise RuntimeError("boundary seeds are not unique")
     return out
 
 
@@ -179,15 +162,9 @@ def slurm_time(hours: float) -> str:
 def write_task_tables(manifest: pd.DataFrame) -> list[dict]:
     """One task file per cell and per identical allocation. Longest H first.
 
-    Packing uses smoke_memory.json when that file records a measured peak.
-    Otherwise it uses the anchor fill-in model and caps at 24 solves per node.
+    ``mem_high_gb`` is already the measured peak scaled by depth. The node
+    cap is 24 solves (48 cores, 2 per solve).
     """
-    measured = _measured_peak()
-    measured_gb = None
-    measured_h = None
-    if measured is not None:
-        measured_gb = float(measured["peak_gb"])
-        measured_h = float(measured.get("H_discretized", 100.0))
     cells = (
         manifest.drop_duplicates("cell_id")
         .sort_values(["H", "cell_id"], ascending=[False, True])
@@ -196,11 +173,7 @@ def write_task_tables(manifest: pd.DataFrame) -> list[dict]:
     TASK_DIR.mkdir(parents=True, exist_ok=True)
     plans = []
     for cell in cells.itertuples(index=False):
-        mem = float(cell.mem_high_gb)
-        footprint = mem
-        if measured_gb is not None and measured_h:
-            # Scale the measured H=100 m peak with the same nz^2 fill-in.
-            footprint = measured_gb * (mem / mem_high_gb(measured_h))
+        footprint = float(cell.mem_high_gb)
         parallel = solves_per_node(footprint)
         wall = slurm_time(float(cell.solve_hours))
         chunks = []
@@ -306,10 +279,10 @@ def write_smoke_log(manifest: pd.DataFrame) -> Path:
         )
         del series
     note = (
-        "OpenSees smoke solves were not started. Estimated peak memory for an "
-        "H=100 m cell is the mem_high_gb_model above, and this host has 15 GB. "
-        "No measured wall time or peak memory is available until the four jobs "
-        "run on Stampede (B01 and one H=100 m cell, two seeds each)."
+        "OpenSees smoke solves were not started on this host. Peak memory in "
+        "the manifest is the gate column scaled from 3.1 GB at H = 95 m. "
+        "This machine has 15 GB. The four smoke jobs (B01 and one H = 100 m "
+        "cell, two seeds each) still have to run on Stampede."
     )
     text = "\n".join(chunks + ["", note])
     mesh_lines = [text, "", "# run_one dry-run (1 m mesh, 200 m buffer, no OpenSees)", ""]
@@ -330,10 +303,14 @@ def write_smoke_log(manifest: pd.DataFrame) -> Path:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Boundary manifest and dry run. Does not call sbatch.")
+    parser = argparse.ArgumentParser(
+        description="Boundary manifest and dry run. Does not call sbatch."
+    )
     parser.add_argument("--method", choices=("legacy", "sobol"), default="legacy")
     parser.add_argument("--manifest-only", action="store_true")
-    parser.add_argument("--plan", action="store_true", help="Print sbatch lines, longest cells first.")
+    parser.add_argument(
+        "--plan", action="store_true", help="Print sbatch lines, longest cells first."
+    )
     parser.add_argument("--smoke", action="store_true")
     parser.add_argument("--script", type=Path, default=CAMPAIGN / "stampede_boundary.sh")
     args = parser.parse_args()
@@ -344,7 +321,7 @@ def main() -> None:
     if args.plan:
         plans = write_task_tables(manifest)
         summary["n_sbatch_arrays"] = len(plans)
-        summary["packed_from"] = "anchor fill-in model" if _measured_peak() is None else "measured H=100 m peak"
+        summary["packed_from"] = "measured gate peak, 3.1 GB at H=95 m, scaled by depth"
         summary["solves_per_node_cap"] = MAX_SOLVES
         thick = max(plans, key=lambda item: item["H_m"])
         summary["longest_cell"] = thick["cell_id"]

@@ -1,6 +1,7 @@
 #!/bin/bash
 # First experiment on Stampede3 spr: one Sobol point × 150 seeds.
-# Point 23, the column the 200 m buffer was checked on. 200 m buffer.
+# Point 23 of the truncated 64. The 200 m buffer gate was a different soil,
+# the old filtered point 23. 200 m buffer.
 # Prints the sbatch line and does not call sbatch.
 #
 # Later, only if this experiment looks good:

@@ -13,7 +13,18 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "statistical_analysis"))
 sys.path.insert(0, str(REPO / "neural-operator" / "data"))
 
-from spatial.build_manifest import N_POINTS, N_SEEDS, OUT_CSV, POINTS_CSV, build  # noqa: E402
+from spatial.analysis.code.boundary_manifest import build_manifest as build_boundary  # noqa: E402
+from spatial.analysis.code.packing import n_parallel  # noqa: E402
+from spatial.build_manifest import (  # noqa: E402
+    DESIGN_BOUNDARY,
+    DESIGN_INTERIOR,
+    N_POINTS,
+    N_SEEDS,
+    OUT_CSV,
+    build,
+    expected_peak_gb,
+    rf_seed,
+)
 from spatial.estimators import (  # noqa: E402
     between_seed_correlation,
     biased_acf,
@@ -64,35 +75,51 @@ def test_coherence_accepts_150_seeds():
     np.testing.assert_allclose(np.diag(rho), 1.0)
 
 
-def test_manifest_matches_sobol_table_and_extends_30_seeds():
+def test_interior_is_the_truncated_sobol_net():
     import sobol
 
-    if not POINTS_CSV.is_file():
-        pytest.skip("sobol point table is not in the repo")
     df = build()
     assert len(df) == N_POINTS * N_SEEDS
-    points = pd.read_csv(REPO / "artifacts" / "seed_spatial_stats" / "sobol_points_256.csv")
-    points = points.loc[points["prefix"] == "1-64"].sort_values("point_index")
     got = df.drop_duplicates("point_index").sort_values("point_index")
-    for col in ("Vs1", "H", "CoV", "rH", "aHV", "Vs2"):
-        np.testing.assert_allclose(got[col].to_numpy(), points[col].to_numpy(), rtol=1e-6, atol=0.0)
-    first30 = sobol.generate_rf_seed_matrix(N_POINTS, 30, seed=sobol.DEFAULT_RF_SEED_GENERATOR)
-    head = (
-        df[df["replicate_id"] < 30]
-        .sort_values(["point_index", "replicate_id"])["rf_seed"]
-        .to_numpy()
-        .reshape(N_POINTS, 30)
+    truncated = sobol.generate_truncated_sobol(N_POINTS, sampler_seed=sobol.DEFAULT_SAMPLER_SEED)
+    np.testing.assert_allclose(
+        got[["Vs1", "H", "CoV", "rH", "aHV", "Vs2"]].to_numpy(dtype=float),
+        truncated,
     )
-    np.testing.assert_array_equal(head, first30)
-    assert df["mem_class"].isin(["thin", "thick"]).all()
-    assert (df.groupby("point_index").size() == N_SEEDS).all()
+    filtered = sobol.generate_physical_samples(N_POINTS, sampler_seed=sobol.DEFAULT_SAMPLER_SEED)
+    assert not np.allclose(got["H"].to_numpy(dtype=float), filtered[:, 1])
+    mesh_f0 = got["Vs1"].to_numpy(dtype=float) / (4.0 * got["H_discretized"].to_numpy(dtype=float))
+    np.testing.assert_allclose(got["f0_mesh"].to_numpy(dtype=float), mesh_f0)
+
+
+def test_seeds_are_unique_across_interior_and_boundary():
+    interior = build()
+    boundary = build_boundary("legacy")
+    seeds = np.concatenate([interior["rf_seed"].to_numpy(), boundary["rf_seed"].to_numpy()])
+    assert len(seeds) == (64 + 43) * N_SEEDS
+    assert len(np.unique(seeds)) == len(seeds)
+    interior_0 = interior.loc[interior["point_index"] == 0, "rf_seed"].to_numpy()
+    boundary_0 = boundary.loc[boundary["cell_id"] == "B01", "rf_seed"].to_numpy()
+    assert not np.array_equal(interior_0, boundary_0)
+    assert rf_seed(DESIGN_INTERIOR, 0, 0) != rf_seed(DESIGN_BOUNDARY, 0, 0)
+
+
+def test_memory_follows_the_measured_gate_peak():
+    assert expected_peak_gb(95.0) == pytest.approx(3.1)
+    df = build()
+    points = df.drop_duplicates("point_index")
+    scaled = points["H_discretized"].map(expected_peak_gb)
+    np.testing.assert_allclose(
+        points["mem_high_gb"].to_numpy(dtype=float), scaled.to_numpy(dtype=float)
+    )
+    assert points["mem_high_gb"].max() < 10.0
+    assert n_parallel(3.1) > 20
 
 
 def test_manifest_file_written():
-    if not POINTS_CSV.is_file():
-        pytest.skip("sobol point table is not in the repo")
     if not OUT_CSV.is_file():
         df = build()
         df.to_csv(OUT_CSV, index=False)
     df = pd.read_csv(OUT_CSV)
     assert len(df) == N_POINTS * N_SEEDS
+    assert "f0_mesh" in df.columns

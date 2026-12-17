@@ -45,7 +45,7 @@ MUMPS_PROCS = 2
 
 
 def mesh(lx_variability: float, bc_width: float, thickness: float, vs1: float) -> dict:
-    layer_1 = int(thickness / DX)
+    layer_1 = max(1, int(round(thickness / DX)))
     layer_2 = int(BEDROCK_M / DX)
     lz = (layer_1 + layer_2) * DX
     lx = lx_variability + 2.0 * bc_width

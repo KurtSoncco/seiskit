@@ -4,8 +4,8 @@
 # Does not call sbatch. On a login node this writes the task tables and
 # prints the sbatch lines. Inside a job it runs one array task.
 #
-# OpenSees uses 2 MUMPS processes per solve. Thin points share a node;
-# thick points (H>80 m or mem_high>48 GB) get one solve per node.
+# OpenSees uses 2 cores per solve. Packing follows the measured 3.1 GB peak
+# at H = 95 m, scaled by depth, so solves share the node.
 #SBATCH --job-name=sobol_pilot
 #SBATCH --account=TG-CIV260015
 #SBATCH --partition=spr

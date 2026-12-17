@@ -1,11 +1,11 @@
 # Sobol spatial campaign
 
-64 Sobol points × 150 random-field seeds (prefix 1-64). The 65-128 and 129-256 blocks are not in this manifest. The layout matches the full paper: analysis code, then figures.
+64 truncated Sobol points × 150 random-field seeds. The rejection sample that dropped a raw point and shifted the rest is not this interior. The 43 boundary soils are the legacy set used in the report and the slides. The layout matches the full paper: analysis code, then figures.
 
 | Path | Role |
 |------|------|
 | [`analysis/code/`](analysis/code/) | Estimators, the 64 × 150 manifest builder, one-solve runner, Stampede packing, surface summaries |
-| [`analysis/manifest/manifest_64x150.csv`](analysis/manifest/manifest_64x150.csv) | One row per point and seed (9,600 rows). Points 0–63 only |
+| [`analysis/manifest/manifest_64x150.csv`](analysis/manifest/manifest_64x150.csv) | One row per point and seed (9,600 rows). Points 0–63. `H_discretized` and `f0_mesh` are what the mesh and the emulator use |
 | [`analysis/tables/`](analysis/tables/) | Tables written once surface files exist, plus the buffer comparison numbers |
 | [`analysis/BUFFER_ACF_CONTEXT.md`](analysis/BUFFER_ACF_CONTEXT.md) | What the oscillatory autocorrelation on the gate column means, and what to carry into the campaign |
 | [`figures/`](figures/) | Preliminary figures: Sobol distribution, domain sections, 200 m vs 500 m buffer |
@@ -34,15 +34,15 @@ bash statistical_analysis/spatial/run_all.sh
 
 The Stampede3 sequence, each stage only after the previous one looks good:
 
-1. One Sobol point × 150 seeds. Point 23, the column the 200 m buffer was checked on. This is the file to run now.
+1. One Sobol point × 150 seeds. Point 23 of this truncated interior. The 200 m buffer gate was the old filtered point 23, a different soil. This is the file to run now.
 2. Points 0–63 × 150 seeds (`stampede_pilot.sh`).
-3. Boundary points. That stage is not queued.
+3. Boundary points, the legacy 43. That stage is not queued. The Sobol boundary list is a different set; the report and the slides still quote the legacy hours.
 
 ```bash
 bash statistical_analysis/spatial/stampede_campaign.sh
 ```
 
-The buffer is 200 m. Point 23 is thick, so each of the 150 seeds is one solve on a node, 2 MUMPS processes, 48 h. The script prints the `sbatch` line and does not submit it.
+The buffer is 200 m. Packing uses 3.1 GB at H = 95 m, the upper end of the gate peak, scaled by depth, with headroom on the node. Solves share the node. The script prints the `sbatch` line and does not submit it. At 24 solves per node the hour model is about 4,840 SU, and the Stampede balance on 2 Nov was 2,196 SU.
 
 ## Preliminary figures
 
