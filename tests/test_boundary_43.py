@@ -9,6 +9,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pytest
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "statistical_analysis"))
@@ -62,6 +63,8 @@ def _read(path: Path) -> pd.DataFrame:
 
 
 def test_legacy_matches_adopted_list():
+    if not ADOPTED.is_file():
+        pytest.skip("adopted boundary list is not in the repo")
     got = design("legacy")
     ref = _read(ADOPTED)
     assert list(got["cell_id"]) == list(ref["cell_id"])
@@ -74,6 +77,8 @@ def test_legacy_matches_adopted_list():
 
 
 def test_sobol_matches_file_and_is_stable_from_2_to_the_23():
+    if not SOBOL_CSV.is_file():
+        pytest.skip("sobol boundary list is not in the repo")
     at_23 = design("sobol", n_sobol=2**23)
     at_25 = design("sobol", n_sobol=2**25)
     ref = _read(SOBOL_CSV)

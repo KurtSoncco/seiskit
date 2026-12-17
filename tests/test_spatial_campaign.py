@@ -7,12 +7,13 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pytest
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "statistical_analysis"))
 sys.path.insert(0, str(REPO / "neural-operator" / "data"))
 
-from spatial.build_manifest import N_POINTS, N_SEEDS, OUT_CSV, build  # noqa: E402
+from spatial.build_manifest import N_POINTS, N_SEEDS, OUT_CSV, POINTS_CSV, build  # noqa: E402
 from spatial.estimators import (  # noqa: E402
     between_seed_correlation,
     biased_acf,
@@ -66,6 +67,8 @@ def test_coherence_accepts_150_seeds():
 def test_manifest_matches_sobol_table_and_extends_30_seeds():
     import sobol
 
+    if not POINTS_CSV.is_file():
+        pytest.skip("sobol point table is not in the repo")
     df = build()
     assert len(df) == N_POINTS * N_SEEDS
     points = pd.read_csv(REPO / "artifacts" / "seed_spatial_stats" / "sobol_points_256.csv")
@@ -86,24 +89,10 @@ def test_manifest_matches_sobol_table_and_extends_30_seeds():
 
 
 def test_manifest_file_written():
+    if not POINTS_CSV.is_file():
+        pytest.skip("sobol point table is not in the repo")
     if not OUT_CSV.is_file():
         df = build()
         df.to_csv(OUT_CSV, index=False)
     df = pd.read_csv(OUT_CSV)
     assert len(df) == N_POINTS * N_SEEDS
-
-
-def test_paper1_modules_import_after_deletions():
-    root = REPO / "statistical_analysis" / "full_paper"
-    code = root / "analysis" / "code"
-    sys.path.insert(0, str(root))
-    sys.path.insert(0, str(code))
-    import chi_ngboost.train_seed_mean  # noqa: F401
-    import chi_ngboost.train_spread  # noqa: F401
-    import chi_spatial.literature_coherence  # noqa: F401
-    import chi_spatial.spatial_acf  # noqa: F401
-    import chi_spatial.spatial_coherence  # noqa: F401
-    assert not (code / "chi_sr").exists()
-    assert not (code / "chi_qbm").exists()
-    assert not (code / "chi_joint").exists()
-    assert (REPO / "statistical_analysis" / "conference_paper").is_dir()

@@ -27,9 +27,6 @@ CV_TARGET = 0.10
 # 1 / (4 * 0.10^2) = 25. S = 1 + 25 (κe + 2) is the seed count whose SD has CV 0.10.
 KURTOSIS_TO_SEEDS = 25.0
 
-sys.path.insert(0, str(REPO / "artifacts" / "seed_spatial_stats"))
-import critique_checks  # noqa: E402
-
 
 def seeds_from_kurtosis(kappa: np.ndarray) -> np.ndarray:
     """1 + 25 (κe + 2). Gaussian κe = 0 needs 51 seeds."""
@@ -48,6 +45,9 @@ def shrunk_seed_count(logs: np.ndarray) -> dict[str, np.ndarray | float]:
         raise ValueError("logs must be (n_cells, n_seeds) with at least 4 seeds")
     n = logs.shape[1]
     kappa = kurtosis(logs, axis=1, fisher=True, bias=False)
+    sys.path.insert(0, str(REPO / "artifacts" / "seed_spatial_stats"))
+    import critique_checks  # noqa: E402
+
     raw = seeds_from_kurtosis(kappa)
     info = critique_checks.reliability_shrinkage(logs)
     cv = critique_checks.cv_from_kurtosis(logs)
