@@ -19,7 +19,7 @@ import pandas as pd
 
 HERE = Path(__file__).resolve().parent
 CAMPAIGN = HERE.parents[1]
-MANIFEST = CAMPAIGN / "analysis" / "manifest" / "manifest_256x150.csv"
+MANIFEST = CAMPAIGN / "analysis" / "manifest" / "manifest_64x150.csv"
 TASK_DIR = CAMPAIGN / "analysis" / "tasks"
 
 CPUS_PER_SOLVE = 2
@@ -120,7 +120,8 @@ def main() -> None:
     p.add_argument("--manifest", type=Path, default=MANIFEST)
     args = p.parse_args()
     manifest = pd.read_csv(args.manifest)
-    ranges = {"one": (FIRST_POINT, FIRST_POINT), "pilot": (0, 63), "rest": (64, 255)}
+    # The manifest is points 0–63. "rest" used to be 64–255; that block is not in the table.
+    ranges = {"one": (FIRST_POINT, FIRST_POINT), "pilot": (0, 63), "rest": (64, 63)}
     first, last = ranges[args.tag]
     paths = write_class_tables(manifest, args.tag, first, last)
     for path in paths:

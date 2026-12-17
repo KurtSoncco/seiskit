@@ -1,9 +1,10 @@
-"""Build the 256 Sobol point × 150 seed campaign table.
+"""Build the 64 Sobol point × 150 seed campaign table.
 
-Physical points match artifacts/seed_spatial_stats/sobol_points_256.csv.
-The first 30 random-field seeds of each point are generate_rf_seed_matrix(256, 30)
-from neural-operator/data/sobol.py. Seeds 31–150 continue from a second stream
-so those first 30 are not redrawn.
+The source table is artifacts/seed_spatial_stats/sobol_points_256.csv. This
+manifest keeps prefix 1-64 (points 0–63) and drops 65-128 and 129-256.
+The first 30 random-field seeds of each point are the matching rows of
+generate_rf_seed_matrix from neural-operator/data/sobol.py. Seeds 31–150
+continue from a second stream so those first 30 are not redrawn.
 
 Memory class uses the mem_high_gb column already stored on that point table.
 A point is thick when H > 80 m or mem_high > 48 GB.
@@ -21,9 +22,10 @@ HERE = Path(__file__).resolve().parent
 CAMPAIGN = HERE.parents[1]
 REPO = HERE.parents[3]
 POINTS_CSV = REPO / "artifacts" / "seed_spatial_stats" / "sobol_points_256.csv"
-OUT_CSV = CAMPAIGN / "analysis" / "manifest" / "manifest_256x150.csv"
+OUT_CSV = CAMPAIGN / "analysis" / "manifest" / "manifest_64x150.csv"
 
-N_POINTS = 256
+N_POINTS = 64
+PREFIX = "1-64"
 N_SEEDS = 150
 N_EXISTING = 30
 THICK_H_M = 80.0
@@ -36,7 +38,7 @@ import sobol  # noqa: E402
 def campaign_rf_seeds(n_points: int = N_POINTS) -> np.ndarray:
     """Return (n_points, 150) integer seeds. Column 0..29 match the 30-seed generator.
 
-    The default is the 256-point interior. The boundary manifest calls the same
+    The default is the 64-point campaign. The boundary manifest calls the same
     generator with 43 cells.
     """
     first = sobol.generate_rf_seed_matrix(
@@ -70,8 +72,11 @@ def campaign_rf_seeds(n_points: int = N_POINTS) -> np.ndarray:
 
 def build() -> pd.DataFrame:
     points = pd.read_csv(POINTS_CSV)
+    points = points.loc[points["prefix"] == PREFIX].sort_values("point_index")
     if len(points) != N_POINTS:
-        raise RuntimeError(f"{POINTS_CSV} has {len(points)} rows, expected {N_POINTS}")
+        raise RuntimeError(f"{POINTS_CSV} prefix {PREFIX} has {len(points)} rows, expected {N_POINTS}")
+    if not np.array_equal(points["point_index"].to_numpy(), np.arange(N_POINTS)):
+        raise RuntimeError(f"prefix {PREFIX} is not points 0–{N_POINTS - 1}")
     physical = sobol.generate_physical_samples(
         N_POINTS,
         sampler_seed=sobol.DEFAULT_SAMPLER_SEED,

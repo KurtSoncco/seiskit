@@ -1,11 +1,11 @@
 # Sobol spatial campaign
 
-256 Sobol points × 150 random-field seeds. The layout matches the full paper: analysis code, then figures.
+64 Sobol points × 150 random-field seeds (prefix 1-64). The 65-128 and 129-256 blocks are not in this manifest. The layout matches the full paper: analysis code, then figures.
 
 | Path | Role |
 |------|------|
-| [`analysis/code/`](analysis/code/) | Estimators, the 256 × 150 manifest builder, one-solve runner, Stampede packing, surface summaries |
-| [`analysis/manifest/manifest_256x150.csv`](analysis/manifest/manifest_256x150.csv) | One row per point and seed (38,400 rows) |
+| [`analysis/code/`](analysis/code/) | Estimators, the 64 × 150 manifest builder, one-solve runner, Stampede packing, surface summaries |
+| [`analysis/manifest/manifest_64x150.csv`](analysis/manifest/manifest_64x150.csv) | One row per point and seed (9,600 rows). Points 0–63 only |
 | [`analysis/tables/`](analysis/tables/) | Tables written once surface files exist, plus the buffer comparison numbers |
 | [`analysis/BUFFER_ACF_CONTEXT.md`](analysis/BUFFER_ACF_CONTEXT.md) | What the oscillatory autocorrelation on the gate column means, and what to carry into the campaign |
 | [`figures/`](figures/) | Preliminary figures: Sobol distribution, domain sections, 200 m vs 500 m buffer |

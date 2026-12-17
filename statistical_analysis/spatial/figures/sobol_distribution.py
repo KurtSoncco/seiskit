@@ -53,7 +53,7 @@ GROUPS = (
     ("interior", TOL_BRIGHT["blue"], "Interior"),
     ("boundary", TOL_BRIGHT["red"], "Boundary"),
 )
-MANIFEST = SPATIAL / "analysis" / "manifest" / "manifest_256x150.csv"
+MANIFEST = SPATIAL / "analysis" / "manifest" / "manifest_64x150.csv"
 FIRST_POINT = 23
 
 

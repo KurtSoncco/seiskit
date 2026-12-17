@@ -1,6 +1,6 @@
 #!/bin/bash
 # Sobol spatial campaign driver.
-# Writes the 256 × 150 manifest, copies it to Box Statistical Analysis/Spatial,
+# Writes the 64 × 150 manifest, copies it to Box Statistical Analysis/Spatial,
 # then summarizes surface files. Exits 2 when those files are not on disk yet.
 # Does not call sbatch.
 
@@ -16,13 +16,13 @@ BOX="/mnt/box/GIG Lab - UC Berkeley/Projects/Statistical Analysis/Spatial"
 "${PY}" "${HERE}/analysis/code/build_manifest.py"
 
 if mkdir -p "${BOX}/analysis/manifest" "${BOX}/analysis/tables" "${BOX}/figures"; then
-  cp -a "${HERE}/analysis/manifest/manifest_256x150.csv" "${BOX}/analysis/manifest/manifest_256x150.csv"
+  cp -a "${HERE}/analysis/manifest/manifest_64x150.csv" "${BOX}/analysis/manifest/manifest_64x150.csv"
   cat > "${BOX}/README.md" <<'EOF'
 # Spatial
 
-Output home for the 256 Sobol point × 150 seed campaign.
+Output home for the 64 Sobol point × 150 seed campaign (prefix 1-64).
 
-- `analysis/manifest/` — `manifest_256x150.csv`
+- `analysis/manifest/` — `manifest_64x150.csv`
 - `analysis/tables/` — summaries once surface files exist
 - `figures/` — Sobol distribution, domain sections, buffer comparison
 

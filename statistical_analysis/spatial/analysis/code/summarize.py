@@ -29,7 +29,7 @@ from spatial.estimators import (  # noqa: E402
     mean_biased_acf,
 )
 
-MANIFEST = CAMPAIGN / "analysis" / "manifest" / "manifest_256x150.csv"
+MANIFEST = CAMPAIGN / "analysis" / "manifest" / "manifest_64x150.csv"
 N_LAGS = 100
 DX_M = 2.0
 DIFF_LAGS = (1, 5, 10, 25, 50)

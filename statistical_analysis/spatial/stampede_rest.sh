@@ -1,7 +1,8 @@
 #!/bin/bash
-# Not a stage of the current plan. The sequence is point 23 × 150,
-# then points 0-63 × 150, then boundary points. This file still plans
-# points 64-255 and does not call sbatch. Do not run it for the boundary stage.
+# Not a stage of the current plan. The manifest is points 0-63 only
+# (prefix 1-64), so there is no 65-128 remainder to pack. The sequence is
+# point 23 × 150, then points 0-63 × 150, then boundary points.
+# Does not call sbatch. Do not run it for the boundary stage.
 #SBATCH --job-name=sobol_rest
 #SBATCH --account=TG-CIV260015
 #SBATCH --partition=spr

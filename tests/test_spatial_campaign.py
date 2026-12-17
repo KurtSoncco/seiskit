@@ -69,6 +69,7 @@ def test_manifest_matches_sobol_table_and_extends_30_seeds():
     df = build()
     assert len(df) == N_POINTS * N_SEEDS
     points = pd.read_csv(REPO / "artifacts" / "seed_spatial_stats" / "sobol_points_256.csv")
+    points = points.loc[points["prefix"] == "1-64"].sort_values("point_index")
     got = df.drop_duplicates("point_index").sort_values("point_index")
     for col in ("Vs1", "H", "CoV", "rH", "aHV", "Vs2"):
         np.testing.assert_allclose(got[col].to_numpy(), points[col].to_numpy(), rtol=1e-6, atol=0.0)

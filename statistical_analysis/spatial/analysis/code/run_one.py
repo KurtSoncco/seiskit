@@ -195,7 +195,7 @@ def run_row(row: pd.Series, bc_width: float, dry_run: bool) -> str:
 
 def main() -> None:
     p = argparse.ArgumentParser(description="One campaign solve. Does not submit itself.")
-    p.add_argument("--manifest", type=Path, default=CAMPAIGN / "analysis" / "manifest" / "manifest_256x150.csv")
+    p.add_argument("--manifest", type=Path, default=CAMPAIGN / "analysis" / "manifest" / "manifest_64x150.csv")
     p.add_argument("--point-index", type=int, required=True)
     p.add_argument("--replicate-id", type=int, required=True)
     p.add_argument("--bc-width", type=float, required=True)
