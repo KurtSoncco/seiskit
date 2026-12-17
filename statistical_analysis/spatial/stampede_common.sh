@@ -48,7 +48,7 @@ stampede_plan() {
     fi
     local table
     table="$(basename "${path}")"
-    echo "sbatch --job-name=sobol_${tag}_${class_name} --account=TG-CIV260015 --partition=spr --nodes=1 --ntasks=1 --cpus-per-task=${cpus} --mem=${mem}G --time=${wall} --array=0-$((n - 1)) --export=ALL,BC_WIDTH=${bc},TASK_TABLE=${table} ${HERE}/${script} run"
+    echo "sbatch --job-name=sobol_${tag}_${class_name} --account=TG-CIV260015 --partition=spr --nodes=1 --ntasks=1 --cpus-per-task=${cpus} --mem=${mem}G --time=${wall} --array=0-$((n - 1)) --export=ALL,BC_WIDTH=${bc},TASK_TABLE=${table},SPATIAL_DIR=${HERE} ${HERE}/${script} run"
   done < <("${py}" "${HERE}/analysis/code/packing.py" --tag "${tag}")
 }
 

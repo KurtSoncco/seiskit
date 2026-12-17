@@ -18,7 +18,13 @@
 
 set -euo pipefail
 
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# sbatch runs a spool copy of this file, so BASH_SOURCE is not the repo path.
+# SPATIAL_DIR is set on the sbatch line printed by stampede_campaign.sh.
+if [[ -n "${SPATIAL_DIR:-}" ]]; then
+  HERE="${SPATIAL_DIR}"
+else
+  HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+fi
 # shellcheck disable=SC1091
 source "${HERE}/stampede_common.sh"
 stampede_main one "$@"

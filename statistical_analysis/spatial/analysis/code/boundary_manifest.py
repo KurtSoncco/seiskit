@@ -226,7 +226,7 @@ def sbatch_lines(plans: list[dict], script: Path) -> list[str]:
             f"--partition={PARTITION} --nodes=1 --ntasks=1 "
             f"--cpus-per-task={plan['cpus']} --mem={plan['mem_gb']}G --time={plan['wall']} "
             f"--array=0-{n - 1} "
-            f"--export=ALL,BC_WIDTH={BC_WIDTH_M:.0f},TASK_TABLE={table} "
+            f"--export=ALL,BC_WIDTH={BC_WIDTH_M:.0f},TASK_TABLE={table},SPATIAL_DIR={script.parent} "
             f"{script} run"
         )
         lines.append(line)
